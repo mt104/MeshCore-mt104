@@ -22,23 +22,28 @@ bool _bluefruitAdvertising = false;
 #endif
 
 void BTHomeService::setType(BTHomeType type) {
+  Serial.printf("BTHomeService setType called with type=%d\n", type);
   _type = type;
 }
 
 void BTHomeService::setAutoPower(AutoPower *autoPower) {
+  Serial.printf("BTHomeService setAutoPower called with autoPower=%p\n", autoPower);
   _autoPower = autoPower;
 }
 
 // Allow caller to set a delegate that will provide MCU temperature
 void BTHomeService::setMCUTemperatureDelegate(float (*delegate)()) {
+  Serial.printf("BTHomeService setMCUTemperatureDelegate called with delegate=%p\n", delegate);
   getMCUTemperature = delegate;
 }
 
 void BTHomeService::setTXPowerDelegate(int8_t (*delegate)()) {
+  Serial.printf("BTHomeService setTXPowerDelegate called with delegate=%p\n", delegate);
   getTXPower = delegate;
 }
 
 void BTHomeService::setNoiseFloorDelegate(int8_t (*delegate)()) {
+  Serial.printf("BTHomeService setNoiseFloorDelegate called with delegate=%p\n", delegate);
   getNoiseFloor = delegate;
 }
 
@@ -76,17 +81,18 @@ void BTHomeService::setIntervalSeconds(uint32_t interval) {
 }
 
 void BTHomeService::init(const char *deviceName, const char *nodeIdStr) {
+  Serial.printf("BTHomeService init called with deviceName=%s, nodeIdStr=%s\n", deviceName, nodeIdStr);
   // Store the device name for later use
   if (_name != nullptr) {
     free(_name);
   }
   _name = strdup(deviceName);
-  Serial.printf("Initializing BTHomeService with deviceName=%s\n", _name);
-  Serial.printf("Node ID string: %s\n", _nodeIdStr);
+  Serial.printf("Device name: %s\n", _name);
   if (_nodeIdStr != nullptr) {
     free(_nodeIdStr);
   }
   _nodeIdStr = strdup(nodeIdStr);
+  Serial.printf("Node ID string: %s\n", _nodeIdStr);
 
   // Load the interval from tagHelper
   _interval_seconds = atoi(tagHelper.getValue(keyInterval, "10"));
@@ -122,9 +128,11 @@ void BTHomeService::init(const char *deviceName, const char *nodeIdStr) {
 #endif
 
 #if defined(NRF52_PLATFORM)
-  // Initialize Bluefruit
-  Bluefruit.begin();
-  Bluefruit.setTxPower(8); // Set transmit power (dBm)
+  if (_type == BTHOME_REPEATER) {
+    // Initialize Bluefruit, but only if this device is a repeater. Companions already have BLuetooth handled elsewhere.
+    Bluefruit.begin();
+    Bluefruit.setTxPower(8); // Set transmit power (dBm)
+  }
 #endif
 
   resetPacketCounter();
@@ -142,7 +150,9 @@ void BTHomeService::deinit() {
 #endif
 
 #if defined(NRF52_PLATFORM)
-  Bluefruit.Advertising.stop();
+  if (_type == BTHOME_REPEATER) {
+    Bluefruit.Advertising.stop();
+  }
 #endif
 
   isInitialized = false;
@@ -244,7 +254,12 @@ void BTHomeService::sendSensorData() {
 
   // Packets per minute
   float minutesSinceReset = (millis() - lastResetTime) / 60000.0f;
-  uint8_t packetsPerMinute = (uint8_t)(packetsSinceReset / minutesSinceReset);
+  uint8_t packetsPerMinute;
+  if (minutesSinceReset > 0) {
+    packetsPerMinute = (uint8_t)(packetsSinceReset / minutesSinceReset);
+  } else {
+    packetsPerMinute = 0;
+  }
   resetPacketCounter();
   // Generic 8 bit unsigned integer sensor (packets per minute)
   payload[pos++] = 0x09;
@@ -329,31 +344,32 @@ void BTHomeService::sendSensorData() {
 #endif
 
 #if defined(NRF52_PLATFORM)
-  Bluefruit.Advertising.clearData();
+  if (_type == BTHOME_REPEATER) {
+    Bluefruit.Advertising.clearData();
 
-  // Flags: General Discoverable, BR/EDR Not Supported
-  Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
+    // Flags: General Discoverable, BR/EDR Not Supported
+    Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
 
-  // Add Service Data (0x16) containing the BTHome payload
-  Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, payload, pos);
+    // Add Service Data (0x16) containing the BTHome payload
+    Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, payload, pos);
 
-  // Device Name in scan response to save payload space
-  Bluefruit.ScanResponse.addName();
+    // Device Name in scan response to save payload space
+    Bluefruit.ScanResponse.addName();
 
-  /*
-   * Advertising interval:
-   * Fast Advertising: 100ms for quick discovery
-   * Slow Advertising: 1000ms for battery savings
-   */
-  Bluefruit.Advertising.restartOnDisconnect(true);
-  Bluefruit.Advertising.setInterval(160, 160); // units of 0.625ms -> 1600 * 0.625ms = 1000ms (1 second)
-  Bluefruit.Advertising.setFastTimeout(0);
+    /*
+    * Advertising interval:
+    * Fast Advertising: 100ms for quick discovery
+    * Slow Advertising: 1000ms for battery savings
+    */
+    Bluefruit.Advertising.restartOnDisconnect(true);
+    Bluefruit.Advertising.setInterval(160, 160); // units of 0.625ms -> 1600 * 0.625ms = 1000ms (1 second)
+    Bluefruit.Advertising.setFastTimeout(0);
 
-  if (!_bluefruitAdvertising) {
-    Bluefruit.Advertising.start(0);
-    _bluefruitAdvertising = true;
+    if (!_bluefruitAdvertising) {
+      Bluefruit.Advertising.start(0);
+      _bluefruitAdvertising = true;
+    }
   }
 #endif
-
 }
 #endif

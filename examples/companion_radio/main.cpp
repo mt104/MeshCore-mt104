@@ -119,6 +119,11 @@ MultiSerialInterface interface_manager;
   SimpleMeshTables tables;
   MyMesh the_mesh(radio_driver, fast_rng, rtc_clock, tables, store);
 
+#if defined(ESP32) or defined(NRF52_PLATFORM)
+#include "helpers/BTHomeService.h"
+#include "target.h"
+#endif
+
   /* END GLOBAL OBJECTS */
 
   void halt() {
@@ -136,9 +141,12 @@ MultiSerialInterface interface_manager;
   bool wifi_enabled = false;   // set at boot from prefs; false also when the effective SSID is blank
 #endif
 
+#include "helpers/AutoPower.h"
+AutoPower autoPower;
+
 void setup() {
-  Serial.begin(115200);
-  board.begin();
+    Serial.begin(115200);
+    board.begin();
 
 #ifdef HAS_EXTERNAL_WATCHDOG
   external_watchdog.begin();
@@ -163,18 +171,20 @@ void setup() {
 
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
   InternalFS.begin();
-  #if defined(QSPIFLASH)
-    if (!QSPIFlash.begin()) {
-      // debug output might not be available at this point, might be too early. maybe should fall back to InternalFS here?
-      MESH_DEBUG_PRINTLN("CustomLFS_QSPIFlash: failed to initialize");
-    } else {
-      MESH_DEBUG_PRINTLN("CustomLFS_QSPIFlash: initialized successfully");
-    }
-  #else
-  #if defined(EXTRAFS)
-      ExtraFS.begin();
-  #endif
-  #endif
+  tagHelper.setFilesystem(&InternalFS);
+#if defined(QSPIFLASH)
+  if (!QSPIFlash.begin()) {
+    // debug output might not be available at this point, might be too early. maybe should fall back to
+    // InternalFS here?
+    MESH_DEBUG_PRINTLN("CustomLFS_QSPIFlash: failed to initialize");
+  } else {
+    MESH_DEBUG_PRINTLN("CustomLFS_QSPIFlash: initialized successfully");
+  }
+#else
+#if defined(EXTRAFS)
+  ExtraFS.begin();
+#endif
+#endif
   store.begin();
   the_mesh.begin();
 #elif defined(RP2040_PLATFORM)
@@ -189,6 +199,8 @@ void setup() {
 #else
   #error "need to define filesystem"
 #endif
+
+  autoPower.setup();
 
 #ifdef BLE_PIN_CODE // 123456 by default
   if (the_mesh.getNodePrefs()->ble_pin == 0) {
@@ -291,6 +303,16 @@ void setup() {
   the_mesh.setListener(&ui_task);
 #endif
 
+#if defined(ESP32) or defined(NRF52_PLATFORM)
+  char nodeIdStr[7];
+//  mesh::Utils::toHex(nodeIdStr, the_mesh.getSelfId().pub_key, 3);
+  sprintf(nodeIdStr, "000000");
+
+  bthomeService.setType(BTHOME_COMPANION);
+  bthomeService.setAutoPower(&autoPower);
+  bthomeService.init(the_mesh.getNodePrefs()->node_name, nodeIdStr);
+#endif
+
   board.onBootComplete();
 }
 
@@ -298,11 +320,13 @@ void loop() {
   the_mesh.loop();
   interface_manager.loop();
   sensors.loop();
+//  bthomeService.loop();
 #ifdef DISPLAY_CLASS
   ui_task.loop();
 #endif
   rtc_clock.tick();
   board.loop();
+  autoPower.loop();
 #ifdef HAS_EXTERNAL_WATCHDOG
   external_watchdog.loop();
 #endif
