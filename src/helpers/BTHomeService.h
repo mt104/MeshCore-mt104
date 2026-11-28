@@ -13,6 +13,12 @@
 #include <bluefruit.h>
 #endif
 
+typedef enum {
+  BTHOME_NONE,
+  BTHOME_REPEATER,
+  BTHOME_COMPANION,
+} BTHomeType;
+
 #if defined(ESP32) or defined(NRF52_PLATFORM)
 
 #define BTHOME_MAX_NEIGHBOURS 4
@@ -32,6 +38,11 @@ private:
   Neighbour neighbours[BTHOME_MAX_NEIGHBOURS];
 
 public:
+  void setType(BTHomeType type);
+  void setAutoPower(AutoPower *autoPower);
+  void setMCUTemperatureDelegate(float (*delegate)());
+  void setTXPowerDelegate(int8_t (*delegate)());
+  void setNoiseFloorDelegate(int8_t (*delegate)());
   void on();
   void off();
   bool isEnabled();
@@ -44,7 +55,15 @@ public:
   void resetNeighboursSNR();
   void removeFirstNeighbour();
   void updateNeighboursSNR(uint8_t from, float snr);
-  void sendSensorData(AutoPower autoPower, int8_t noiseFloor, uint8_t txPower, float temperature);
+  void loop();
+  void sendSensorData();
+
+  // Delegate to provide MCU temperature
+  float (*getMCUTemperature)() = nullptr;
+  // Delegate to provide TX power
+  int8_t (*getTXPower)() = nullptr;
+  // Delegate to provide noise floor
+  int8_t (*getNoiseFloor)() = nullptr;
 };
 
 extern BTHomeService bthomeService;
