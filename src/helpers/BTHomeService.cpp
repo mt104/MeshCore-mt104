@@ -11,6 +11,8 @@ char *_name = nullptr;
 char *_nodeIdStr = nullptr;
 bool _isEnabled = false;
 uint32_t _interval_seconds = 10;
+BTHomeType _type = BTHOME_NONE;
+AutoPower *_autoPower = nullptr;
 
 static char *keyIsEnabled = "bthome.enabled";
 static char *keyInterval = "bthome.interval";
@@ -18,6 +20,27 @@ static char *keyInterval = "bthome.interval";
 #if defined(NRF52_PLATFORM)
 bool _bluefruitAdvertising = false;
 #endif
+
+void BTHomeService::setType(BTHomeType type) {
+  _type = type;
+}
+
+void BTHomeService::setAutoPower(AutoPower *autoPower) {
+  _autoPower = autoPower;
+}
+
+// Allow caller to set a delegate that will provide MCU temperature
+void BTHomeService::setMCUTemperatureDelegate(float (*delegate)()) {
+  getMCUTemperature = delegate;
+}
+
+void BTHomeService::setTXPowerDelegate(int8_t (*delegate)()) {
+  getTXPower = delegate;
+}
+
+void BTHomeService::setNoiseFloorDelegate(int8_t (*delegate)()) {
+  getNoiseFloor = delegate;
+}
 
 void BTHomeService::on() {
   if (isEnabled()) {
@@ -58,6 +81,8 @@ void BTHomeService::init(const char *deviceName, const char *nodeIdStr) {
     free(_name);
   }
   _name = strdup(deviceName);
+  Serial.printf("Initializing BTHomeService with deviceName=%s\n", _name);
+  Serial.printf("Node ID string: %s\n", _nodeIdStr);
   if (_nodeIdStr != nullptr) {
     free(_nodeIdStr);
   }
@@ -65,9 +90,11 @@ void BTHomeService::init(const char *deviceName, const char *nodeIdStr) {
 
   // Load the interval from tagHelper
   _interval_seconds = atoi(tagHelper.getValue(keyInterval, "10"));
+  Serial.printf("Interval seconds: %u\n", _interval_seconds);
 
   // Initialise _isEnabled based on the value stored in tagHelper, needed for first call
   _isEnabled = strcmp(tagHelper.getValue(keyIsEnabled, "1"), "1") == 0;
+  Serial.printf("BTHomeService isEnabled: %d\n", _isEnabled);
 
   // If the service is not enabled, we should not proceed with initialization
   if (!isEnabled()) {
@@ -103,6 +130,7 @@ void BTHomeService::init(const char *deviceName, const char *nodeIdStr) {
   resetPacketCounter();
   resetNeighboursSNR();
   isInitialized = true;
+  Serial.printf("BTHomeService initialized: %d\n", isInitialized);
 }
 
 // Opposite of init
@@ -170,13 +198,26 @@ void BTHomeService::updateNeighboursSNR(uint8_t from, float snr) {
   }
 }
 
+unsigned long last_bthome_send = 0;
+void BTHomeService::loop() {
+  // Send BTHome sensor data periodically
+  if (millis() - last_bthome_send >= bthomeService.getIntervalSeconds() * 1000 ||
+      last_bthome_send > millis()) {
+    if (bthomeService.isEnabled()) {
+      // Update advertisment
+      bthomeService.sendSensorData();
+    }
+    last_bthome_send = millis();
+  }
+}
+
 unsigned long _lastTxPowerSent = 0;
 unsigned long _lastTemperatureSent = 0;
 unsigned long _lastNodeIdSent = 0;
 unsigned long _lastLowestVoltageSent = 0;
 unsigned long _lastHighestVoltageSent = 0;
 unsigned long _lastSafeVoltageSent = 0;
-void BTHomeService::sendSensorData(AutoPower autoPower, int8_t noiseFloor, uint8_t txPower, float temperature) {
+void BTHomeService::sendSensorData() {
 
   if (!isEnabled()) return;
 
@@ -192,14 +233,14 @@ void BTHomeService::sendSensorData(AutoPower autoPower, int8_t noiseFloor, uint8
   payload[pos++] = 0x40;
 
   payload[pos++] = 0x01;
-  payload[pos++] = autoPower.getBattPercentCalibrated();
+  payload[pos++] = _autoPower->getBattPercentCalibrated();
   payload[pos++] = 0x0c;
-  uint16_t batteryVoltage = autoPower.getBattMilliVoltsSmoothed();
+  uint16_t batteryVoltage = _autoPower->getBattMilliVoltsSmoothed();
   payload[pos++] = (uint8_t)(batteryVoltage & 0xFF);
   payload[pos++] = (uint8_t)((batteryVoltage >> 8) & 0xFF);
   // Generic 8 bit signed integer sensor (noise floor)
   payload[pos++] = 0x59;
-  payload[pos++] = (int8_t)(noiseFloor & 0xFF);
+  payload[pos++] = (int8_t)(getNoiseFloor() & 0xFF);
 
   // Packets per minute
   float minutesSinceReset = (millis() - lastResetTime) / 60000.0f;
@@ -236,12 +277,12 @@ void BTHomeService::sendSensorData(AutoPower autoPower, int8_t noiseFloor, uint8
   char neighbourData[10];
 
   // If TX power has changed send that in neighbourData instead of SNR
-  if (now - _lastTxPowerSent > msIntervalTXPower || _lastTxPowerSent > now) {
-    sprintf(neighbourData, "TX %d", txPower);
+  if (_type == BTHOME_REPEATER && getTXPower != nullptr && (now - _lastTxPowerSent > msIntervalTXPower || _lastTxPowerSent > now)) {
+    sprintf(neighbourData, "TX %d", getTXPower());
     _lastTxPowerSent = now;
   }
-  else if (now - _lastTemperatureSent > msIntervalTemperature || _lastTemperatureSent > now) {
-    sprintf(neighbourData, "TC %.2f", temperature);
+  else if (_type == BTHOME_REPEATER && getMCUTemperature != nullptr && (now - _lastTemperatureSent > msIntervalTemperature || _lastTemperatureSent > now)) {
+    sprintf(neighbourData, "TC %.2f", getMCUTemperature());
     _lastTemperatureSent = now;
   }
   else if (now - _lastNodeIdSent > msIntervalNodeId || _lastNodeIdSent > now) {
