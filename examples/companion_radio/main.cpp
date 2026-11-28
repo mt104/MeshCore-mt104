@@ -320,7 +320,7 @@ void loop() {
   the_mesh.loop();
   interface_manager.loop();
   sensors.loop();
-//  bthomeService.loop();
+  bthomeService.loop();
 #ifdef DISPLAY_CLASS
   ui_task.loop();
 #endif

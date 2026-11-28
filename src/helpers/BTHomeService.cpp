@@ -249,21 +249,25 @@ void BTHomeService::sendSensorData() {
   payload[pos++] = (uint8_t)(batteryVoltage & 0xFF);
   payload[pos++] = (uint8_t)((batteryVoltage >> 8) & 0xFF);
   // Generic 8 bit signed integer sensor (noise floor)
-  payload[pos++] = 0x59;
-  payload[pos++] = (int8_t)(getNoiseFloor() & 0xFF);
-
-  // Packets per minute
-  float minutesSinceReset = (millis() - lastResetTime) / 60000.0f;
-  uint8_t packetsPerMinute;
-  if (minutesSinceReset > 0) {
-    packetsPerMinute = (uint8_t)(packetsSinceReset / minutesSinceReset);
-  } else {
-    packetsPerMinute = 0;
+  if (getNoiseFloor != nullptr) {
+    payload[pos++] = 0x59;
+    payload[pos++] = (int8_t)(getNoiseFloor() & 0xFF);
   }
-  resetPacketCounter();
-  // Generic 8 bit unsigned integer sensor (packets per minute)
-  payload[pos++] = 0x09;
-  payload[pos++] = packetsPerMinute;
+
+  // Packets per minute, if we're in repeater mode
+  if (_type == BTHOME_REPEATER) {
+    float minutesSinceReset = (millis() - lastResetTime) / 60000.0f;
+    uint8_t packetsPerMinute;
+    if (minutesSinceReset > 0) {
+      packetsPerMinute = (uint8_t)(packetsSinceReset / minutesSinceReset);
+    } else {
+      packetsPerMinute = 0;
+    }
+    resetPacketCounter();
+    // Generic 8 bit unsigned integer sensor (packets per minute)
+    payload[pos++] = 0x09;
+    payload[pos++] = packetsPerMinute;
+  }
 
   // Neighbours' SNR to serial port for debugging, converting the 3 bytes in id to a string in hex
   #if false
@@ -290,6 +294,7 @@ void BTHomeService::sendSensorData() {
 
   // Somewhere to build neighbour data, or something special, as text for the advertisement payload
   char neighbourData[10];
+  sprintf(neighbourData, "");
 
   // If TX power has changed send that in neighbourData instead of SNR
   if (_type == BTHOME_REPEATER && getTXPower != nullptr && (now - _lastTxPowerSent > msIntervalTXPower || _lastTxPowerSent > now)) {
@@ -319,11 +324,13 @@ void BTHomeService::sendSensorData() {
     return; // Bail out if there's nothing to report
   }
 
-  // Add neighbour data to the payload
-  payload[pos++] = 0x53;
-  payload[pos++] = strlen(neighbourData);
-  for (int i = 0; i < strlen(neighbourData); i++) {
-    payload[pos++] = neighbourData[i];
+  // Maybe add neighbour data to the payload
+  if (strlen(neighbourData) > 0) {
+    payload[pos++] = 0x53;
+    payload[pos++] = strlen(neighbourData);
+    for (int i = 0; i < strlen(neighbourData); i++) {
+      payload[pos++] = neighbourData[i];
+    }
   }
 
 #if defined(ESP32)
@@ -369,6 +376,8 @@ void BTHomeService::sendSensorData() {
       Bluefruit.Advertising.start(0);
       _bluefruitAdvertising = true;
     }
+  } else if (_type == BTHOME_COMPANION) {
+    //TODO: Need to tie into existing advertising logic for companion devices
   }
 #endif
 }
