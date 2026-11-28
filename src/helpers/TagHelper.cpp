@@ -53,6 +53,8 @@ bool TagHelperClass::save() {
      file.close();
      feedWatchdog();
      return true;
+  } else {
+    Serial.println("TagHelper: failed to open tag value file for writing");
   }
   feedWatchdog();
   return false;
@@ -86,6 +88,8 @@ bool TagHelperClass::save() {
     feedWatchdog();
     _duringLoad = false;
     return true;
+  } else {
+    Serial.println("TagHelper: failed to open tag value file for reading");
   }
   _duringLoad = false;
   feedWatchdog();
