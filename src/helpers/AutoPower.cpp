@@ -163,17 +163,19 @@ uint16_t AutoPower::getBattMilliVoltsSmoothed() {
     return mvSmoothed;
 }
 
-uint8_t AutoPower::getBattPercentCalibrated() {
+const uint16_t _voltage_empty_mv = 3000;
+const uint16_t _voltage_full_mv = 4200;
+uint8_t AutoPower::getBattPercentSmoothed() {
   // Handle overshoot above and below known Voltage range
-  if (getBattMilliVoltsSmoothed() <= lowestSafeVoltage) {
+  if (getBattMilliVoltsSmoothed() <= _voltage_empty_mv) {
       return 0;
   }
-  if (getBattMilliVoltsSmoothed() >= mvHighestVoltageSeen) {
+  if (getBattMilliVoltsSmoothed() >= _voltage_full_mv) {
       return 100;
   }
   uint16_t mvCurrent = getBattMilliVoltsSmoothed();
-  uint16_t mvHighestMinusLowest = mvHighestVoltageSeen - lowestSafeVoltage;
-  uint16_t mvCurrentMinusLowest = mvCurrent - lowestSafeVoltage;
+  uint16_t mvHighestMinusLowest = _voltage_full_mv - _voltage_empty_mv;
+  uint16_t mvCurrentMinusLowest = mvCurrent - _voltage_empty_mv;
   uint8_t battPercent = (uint8_t)(mvCurrentMinusLowest * 100 / mvHighestMinusLowest);
 
   /*
