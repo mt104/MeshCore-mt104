@@ -67,6 +67,11 @@ This document provides an overview of CLI commands that can be sent to MeshCore 
 
 ---
 
+### Set or query status of clock autosync
+**Usage:**
+- `clock autosync [on|off]`
+
+---
 ### Set the time to a specific timestamp
 **Usage:** 
 - `time <epoch_seconds>`

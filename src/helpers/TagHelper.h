@@ -2,6 +2,9 @@
 
 #include "IdentityStore.h"
 
+// Global keys
+#define keyTagClockAutoEnabled "keyTagClockAutoEnabled"
+
 struct TagValue {
   char *tag = nullptr;
   char *value = nullptr;
@@ -28,6 +31,8 @@ public:
   bool load();
   TagValue *get(char *tag);
   char *getValue(char *tag, char *defaultValue = nullptr);
+  bool getBoolValue(char *tag, bool defaultValue);
+  void setBoolValue(char *tag, bool value);
   int getIntValue(char *tag, int defaultValue = 0);
   void setIntValue(char *tag, int value);
   void setValue(char *tag, char *value);

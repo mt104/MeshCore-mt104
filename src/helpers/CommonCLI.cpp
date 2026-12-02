@@ -231,6 +231,18 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       } else {
         strcpy(reply, "ERR: clock cannot go backwards");
       }
+    } else if (strcmp(command, "clock autosync") == 0) {
+      if (tagHelper.getBoolValue((char *)keyTagClockAutoEnabled, false)) {
+        strcpy(reply, "OK - clock autosync is enabled");
+      } else {
+        strcpy(reply, "OK - clock autosync is not enabled");
+      }
+    } else if (strcmp(command, "clock autosync off") == 0) {
+      tagHelper.setBoolValue((char *)keyTagClockAutoEnabled, false);
+      strcpy(reply, "OK - clock autosync disabled");
+    } else if (strcmp(command, "clock autosync on") == 0) {
+      tagHelper.setBoolValue((char *)keyTagClockAutoEnabled, true);
+      strcpy(reply, "OK - clock autosync enabled");
     } else if (memcmp(command, "start ota", 9) == 0) {
       // Make sure BTHome isnt on first on NRF52 platform before starting OTA
       #if defined(NRF52_PLATFORM)
