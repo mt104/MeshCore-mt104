@@ -336,7 +336,7 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
           action = routeRecvPacket(pkt);
 
           // Try to synchronize local RTC with incoming advert timestamps from close peers
-          if (pkt->getPathHashCount() < 2) {
+          if (pkt->getPathHashCount() < 2 && tagHelper.getBoolValue((char *)keyTagClockAutoEnabled, false)) {
             // Get the timestamp field as a uint32_t from bytes 32 to 35 of the payload
             uint32_t advert_unixtime;
             memcpy(&advert_unixtime, &pkt->payload[32], 4);

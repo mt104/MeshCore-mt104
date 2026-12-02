@@ -111,6 +111,18 @@ char *TagHelperClass::getValue(char *tag, char *defaultValue /* =nullptr */) {
     return defaultValue; // Tag not found
 }
 
+bool TagHelperClass::getBoolValue(char *tag, bool defaultValue /* =false */) {
+  char *value = getValue(tag);
+  if (value) {
+    return strcmp(value, "1") == 0 || strcasecmp(value, "true") == 0;
+  }
+  return defaultValue;
+}
+
+void TagHelperClass::setBoolValue(char *tag, bool value) {
+  setValue(tag, (char *)(value ? "1" : "0"));
+}
+
 int TagHelperClass::getIntValue(char *tag, int defaultValue /* =0 */) {
   char *value = getValue(tag);
   if (value) {
