@@ -227,7 +227,7 @@ float AutoPower::hoursRemaining() {
     if (mvAverageDropRecently == 0) {
         return -1.0; // Unknown
     }
-    uint16_t voltageAboveSafe = getBattMilliVoltsSmoothed() - lowestSafeVoltage;
+    uint16_t voltageAboveSafe = getBattMilliVoltsSmoothed() - _voltage_empty_mv;
     float hours = (float)voltageAboveSafe / (float)mvAverageDropRecently;
     return hours;
 }
