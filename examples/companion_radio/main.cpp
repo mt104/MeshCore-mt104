@@ -119,9 +119,6 @@ MultiSerialInterface interface_manager;
 
 #include "helpers/TagHelper.h"
   TagHelperClass tagHelper;
-StdRNG fast_rng;
-SimpleMeshTables tables;
-MyMesh the_mesh(radio_driver, fast_rng, rtc_clock, tables, store);
 
   StdRNG fast_rng;
   SimpleMeshTables tables;

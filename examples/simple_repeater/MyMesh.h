@@ -193,7 +193,7 @@ public:
   const char* getFirmwareVer() override { return "v1.19.0-mt104"; }
   const char *BUILD_TIMESTAMP = __DATE__ " " __TIME__;
   const char* getBuildDate() override { return BUILD_TIMESTAMP; }
-  const char* getRole() override { return FIRMWARE_ROLE; }
+  const char* getRole() override { return "repeater"; }
   const char* getNodeName() { return _prefs.node_name; }
   NodePrefs* getNodePrefs() {
     return &_prefs;
