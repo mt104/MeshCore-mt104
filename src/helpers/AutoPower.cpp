@@ -37,6 +37,12 @@ const char *tagHighestVoltageSeen = "autopower.highestvoltageseen";
 // For defining TX levels above Voltage thresholds
 bool txVoltageRangesConfigured = false;
 const char *tagTxVoltageRanges = "autopower.txvoltageranges";
+unsigned long lastTXLevelUpdate = 0;
+const unsigned long TX_LEVEL_UPDATE_INTERVAL = 60000; // 1 minute
+// Delegate for caller to provide current TX level
+uint8_t (*getCurrentTXLevel)() = nullptr;
+// Delagate for caller to set current TX level for us
+void (*setCurrentTXLevel)(uint8_t) = nullptr;
 
 typedef struct {
     uint16_t voltageThreshold;
@@ -172,6 +178,9 @@ void AutoPower::loop() {
       }
     }
   }
+
+  checkTXLevel();
+
 }
 
 uint16_t AutoPower::getBattMilliVoltsSmoothed() {
@@ -286,6 +295,7 @@ bool AutoPower::setTXVoltageRanges(char *config) {
       Serial.print("TX Voltage levels set: ");
       Serial.println(config);
       tagHelper.setValue((char *)tagTxVoltageRanges, config);
+      lastTXLevelUpdate = 0;
       return true;
     } else {
       Serial.println("TX Voltage levels not configured correctly.");
@@ -313,4 +323,26 @@ char *AutoPower::getTXVoltageRanges() {
         strcat(buffer, temp);
     }
     return buffer;
+}
+
+bool AutoPower::checkTXLevel() {
+  if (getCurrentTXLevel && setCurrentTXLevel && txVoltageRangesConfigured
+    && ( lastTXLevelUpdate == 0 || millis() - lastTXLevelUpdate > TX_LEVEL_UPDATE_INTERVAL)) {
+    lastTXLevelUpdate = millis();
+    uint8_t newTXLevel = txLevels[0].txLevel; // Start with the lowest TX level as default
+    for (int i = 0; i < NUM_TX_LEVELS; i++) {
+      if (txLevels[i].txLevel != 0 && mvSmoothed >= txLevels[i].voltageThreshold) {
+        newTXLevel = txLevels[i].txLevel;
+      }
+    }
+    // Is new TX level different from the current one?
+    if (newTXLevel != getCurrentTXLevel()) {
+      Serial.printf("Changing TX level from %u to %u.\n", getCurrentTXLevel(), newTXLevel);
+      setCurrentTXLevel(newTXLevel);
+      return true;
+    } else {
+      Serial.println("TX level remains unchanged.");
+    }
+  }
+  return false;
 }

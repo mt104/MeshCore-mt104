@@ -19,6 +19,9 @@ public:
   bool setTXVoltageRanges(char *config);
   void clearTXVoltageRanges();
   char *getTXVoltageRanges();
+  bool checkTXLevel();
+  uint8_t (*getCurrentTXLevel)() = nullptr;
+  void (*setCurrentTXLevel)(uint8_t) = nullptr;
 };
 
 extern AutoPower autoPower;

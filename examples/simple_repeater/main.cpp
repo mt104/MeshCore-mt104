@@ -113,6 +113,13 @@ void setup() {
   tagHelper.setFilesystem(fs);
 
   autoPower.setup();
+  autoPower.getCurrentTXLevel = []() -> uint8_t {
+    return the_mesh.getNodePrefs()->tx_power_dbm;
+  };
+  autoPower.setCurrentTXLevel = [](uint8_t level) {
+    the_mesh.getNodePrefs()->tx_power_dbm = level;
+    radio_driver.setTxPower(level);
+  };
 
   if (!store.load("_main", the_mesh.self_id)) {
     MESH_DEBUG_PRINTLN("Generating new keypair");
