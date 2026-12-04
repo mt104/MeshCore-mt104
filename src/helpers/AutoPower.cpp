@@ -34,6 +34,24 @@ uint16_t mvHighestVoltageSeen = 0;
 const uint16_t DEFAULT_HIGHEST_VOLTAGE_SEEN = 4100;
 const char *tagHighestVoltageSeen = "autopower.highestvoltageseen";
 
+// For defining TX levels above Voltage thresholds
+bool txVoltageRangesConfigured = false;
+const char *tagTxVoltageRanges = "autopower.txvoltageranges";
+unsigned long lastTXLevelUpdate = 0;
+const unsigned long TX_LEVEL_UPDATE_INTERVAL = 60000; // 1 minute
+// Delegate for caller to provide current TX level
+uint8_t (*getCurrentTXLevel)() = nullptr;
+// Delagate for caller to set current TX level for us
+void (*setCurrentTXLevel)(uint8_t) = nullptr;
+
+typedef struct {
+    uint16_t voltageThreshold;
+    int8_t txLevel;
+} TxLevelAboveVoltage;
+
+const int NUM_TX_LEVELS = 10;
+TxLevelAboveVoltage txLevels[NUM_TX_LEVELS] = {};
+
 void AutoPower::setup() {
     mvLatest = board.getBattMilliVolts();
     for (int i = 0; i < NUM_SAMPLES; i++) {
@@ -47,6 +65,12 @@ void AutoPower::setup() {
     }
     lowestSafeVoltage = tagHelper.getIntValue((char *)tagLowestSafeVoltage, DEFAULT_LOWEST_SAFE_VOLTAGE);
     mvHighestVoltageSeen = tagHelper.getIntValue((char *)tagHighestVoltageSeen, DEFAULT_HIGHEST_VOLTAGE_SEEN);
+    char *txConfig = tagHelper.getValue((char *)tagTxVoltageRanges, "");
+    if (txConfig != nullptr && strlen(txConfig) > 0) {
+        setTXVoltageRanges(txConfig);
+    } else {
+      txVoltageRangesConfigured = false;
+    }
 }
 
 void AutoPower::recalibrate() {
@@ -154,6 +178,9 @@ void AutoPower::loop() {
       }
     }
   }
+
+  checkTXLevel();
+
 }
 
 uint16_t AutoPower::getBattMilliVoltsSmoothed() {
@@ -230,4 +257,92 @@ float AutoPower::hoursRemaining() {
     uint16_t voltageAboveSafe = getBattMilliVoltsSmoothed() - _voltage_empty_mv;
     float hours = (float)voltageAboveSafe / (float)mvAverageDropRecently;
     return hours;
+}
+
+bool AutoPower::setTXVoltageRanges(char *config) {
+  // Parse the config string to set the TX voltage ranges
+  // Expected format: "0:5,3100:10,3600:22"
+  if (!config) return false;
+  char *configCopy = strdup(config);
+  txVoltageRangesConfigured = false;
+  for (int i = 0; i < NUM_TX_LEVELS; i++) {
+    txLevels[i].voltageThreshold = 0;
+    txLevels[i].txLevel = 0;
+  }
+    char *token = strtok(configCopy, ",");
+    int index = 0;
+    int previousVoltage = 0;
+    bool voltageReduced = false;
+    while (token && index < NUM_TX_LEVELS) {
+        char *colon = strchr(token, ':');
+        if (!colon) {
+            free(configCopy);
+            return false;
+        }
+        *colon = 0;
+        txLevels[index].voltageThreshold = atoi(token);
+        txLevels[index].txLevel = atoi(colon + 1);
+        if (txLevels[index].voltageThreshold < previousVoltage) {
+            voltageReduced = true;
+        }
+        previousVoltage = txLevels[index].voltageThreshold;
+        token = strtok(NULL, ",");
+        index++;
+    }
+    free(configCopy);
+    txVoltageRangesConfigured = txLevels[0].voltageThreshold == 0 && txLevels[0].txLevel != 0 && index > 0 && !voltageReduced;
+    if (txVoltageRangesConfigured) {
+      Serial.print("TX Voltage levels set: ");
+      Serial.println(config);
+      tagHelper.setValue((char *)tagTxVoltageRanges, config);
+      lastTXLevelUpdate = 0;
+      return true;
+    } else {
+      Serial.println("TX Voltage levels not configured correctly.");
+      tagHelper.setValue((char *)tagTxVoltageRanges, "");
+      return false;
+    }
+}
+
+void AutoPower::clearTXVoltageRanges() {
+    txVoltageRangesConfigured = false;
+    tagHelper.setValue((char *)tagTxVoltageRanges, "");
+}
+
+char *AutoPower::getTXVoltageRanges() {
+    if (!txVoltageRangesConfigured) return nullptr;
+    static char buffer[128];
+    buffer[0] = 0;
+    for (int i = 0; i < NUM_TX_LEVELS; i++) {
+        char temp[16];
+        if (txLevels[i].voltageThreshold == 0 && txLevels[i].txLevel == 0) {
+            continue;
+        }
+        if (i > 0) strcat(buffer, ",");
+        sprintf(temp, "%u:%d", txLevels[i].voltageThreshold, txLevels[i].txLevel);
+        strcat(buffer, temp);
+    }
+    return buffer;
+}
+
+bool AutoPower::checkTXLevel() {
+  if (getCurrentTXLevel && setCurrentTXLevel && txVoltageRangesConfigured
+    && ( lastTXLevelUpdate == 0 || millis() - lastTXLevelUpdate > TX_LEVEL_UPDATE_INTERVAL)) {
+    lastTXLevelUpdate = millis();
+    uint8_t newTXLevel = txLevels[0].txLevel; // Start with the lowest TX level as default
+    for (int i = 0; i < NUM_TX_LEVELS; i++) {
+      if (txLevels[i].txLevel != 0 && mvSmoothed >= txLevels[i].voltageThreshold) {
+        newTXLevel = txLevels[i].txLevel;
+      }
+    }
+    // Is new TX level different from the current one?
+    if (newTXLevel != getCurrentTXLevel()) {
+      Serial.printf("Changing TX level from %u to %u.\n", getCurrentTXLevel(), newTXLevel);
+      setCurrentTXLevel(newTXLevel);
+      return true;
+    } else {
+      Serial.println("TX level remains unchanged.");
+    }
+  }
+  return false;
 }
