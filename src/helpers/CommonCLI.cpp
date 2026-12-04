@@ -21,7 +21,7 @@
 #if defined(ESP32) or defined(NRF52_PLATFORM)
 #include "BTHomeService.h"
 #endif
-#include <target.h>
+//#include <target.h>
 
 // Believe it or not, this std C function is busted on some platforms!
 static uint32_t _atoi(const char* sp) {
@@ -544,7 +544,8 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       strcpy(reply, "OK");
     } else if (memcmp(command, "autopower", 9) == 0) {
       char buffer[256];
-      sprintf(reply, "   Now: %dmV (%d%%)", board.getBattMilliVolts(), autoPower.getBattPercentSmoothed());
+      sprintf(buffer, "   AutoPower status TBA");
+      //sprintf(reply, "   Now: %dmV (%d%%)", board.getBattMilliVolts(), autoPower.getBattPercentSmoothed());
       sprintf(reply + strlen(reply), "\n   Range: %dmV to %dmV", autoPower.getLowestSafeVoltage(), autoPower.getHighestVoltageSeen());
       const char *dropFloodMv = tagHelper.getValue("autopower.dropfloodmv");
       if (dropFloodMv != nullptr && strlen(dropFloodMv) > 0) {

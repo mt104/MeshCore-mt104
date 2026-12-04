@@ -114,7 +114,7 @@ MultiSerialInterface interface_manager;
 /* GLOBAL OBJECTS */
 #ifdef DISPLAY_CLASS
   #include "UITask.h"
-  UITask ui_task(&board, &interface_manager);
+//  UITask ui_task(&board);
 #endif
 
 #include "helpers/TagHelper.h"

@@ -7,6 +7,9 @@
   #include <WiFi.h>
 #endif
 
+#include "BTHomeWatcher.h"
+BTHomeWatcher bthomeWatcher;
+
 #ifndef AUTO_OFF_MILLIS
   #define AUTO_OFF_MILLIS     15000   // 15 seconds
 #endif
@@ -142,6 +145,7 @@ class HomeScreen : public UIScreen {
 #ifndef UI_NO_HIBERNATE
     SHUTDOWN,
 #endif
+    BTHOME,
     Count    // keep as last
   };
 
@@ -159,6 +163,9 @@ class HomeScreen : public UIScreen {
   uint32_t disc_nodes_count = 0;
   uint32_t discovery_req_time = 0;
 #endif
+
+  bool _bthome_watcher_active = false;
+  bool _bluetooth_active_before_bthome_watcher = false;
 
   void renderBatteryIndicator(DisplayDriver& display, uint16_t batteryMilliVolts) {
     // Convert millivolts to percentage
@@ -319,6 +326,15 @@ public:
     display.translateUTF8ToBlocks(filtered_name, _node_prefs->node_name, sizeof(filtered_name));
     display.setCursor(0, 2);
     display.print(filtered_name);
+
+    // Maybe turn off BTHome watcher if not needed
+    if (_bthome_watcher_active && _page != HomePage::BTHOME) {
+      bthomeWatcher.end();
+      if (!_bluetooth_active_before_bthome_watcher) {
+        _task->disableBluetooth();
+      }
+      _bthome_watcher_active = false;
+    }
 
     // battery voltage
     renderBatteryIndicator(display, _task->getBattMilliVolts());
@@ -686,6 +702,23 @@ public:
         display.drawTextCentered(display.width() / 2, 64 - 11, "hibernate:" PRESS_LABEL);
       }
 #endif
+    } else if (_page == HomePage::BTHOME) {
+      if (!_bthome_watcher_active) {
+        _bluetooth_active_before_bthome_watcher = _task->isBluetoothEnabled();
+        if (!_bluetooth_active_before_bthome_watcher) {
+          _task->enableBluetooth();
+#ifdef ESP32
+          BLEDevice::init(""); // Initialize BLE if it wasn't active before
+#endif
+        }
+        bthomeWatcher.begin();
+        _bthome_watcher_active = true;
+      }
+      display.setColor(UIColor::primary_txt);
+      display.setTextSize(1);
+      display.setCursor(0, 20);
+      display.print(bthomeWatcher.getResult());
+      return 1000;
     }
     return 5000;   // next render after 5000 ms
   }
