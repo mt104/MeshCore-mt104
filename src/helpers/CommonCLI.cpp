@@ -549,7 +549,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       } else {
         sprintf(reply, "   TX Levels: %s", txLevels);
       }
-    } else if (strcmp(command, "autopower txlevels manual") == 0 || strcmp(command, "autopower txlevels off") == 0) {
+    } else if (strcmp(command, "autopower txlevels off") == 0) {
       autoPower.clearTXVoltageRanges();
       strcpy(reply, "OK");
     } else if (memcmp(command, "autopower txlevels ", 18) == 0) {

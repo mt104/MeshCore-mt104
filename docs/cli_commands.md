@@ -1444,5 +1444,17 @@ Ethernet support is available on RAK4631 boards with a RAK13800 (W5100S) Etherne
 **Usage:**
 - `autopower recalibrate`
 
+#### Tell autopower to manage TX power level by Voltage. Define the default TX level, then levels per threshold. This example will set TX to 5dBm by default, 10dBm above 3100mV, and 22dBm above 3600mV.
+**Usage:**
+- `autopower txlevels 0:5,3100:10,3600:22`
+
+#### Tell autopower to stop managing TX levels.
+**Usage:**
+- `autopower txlevels off`
+
+#### View the current autopower TX levels.
+**Usage:**
+- `autopower txlevels`
+
 ---
 
