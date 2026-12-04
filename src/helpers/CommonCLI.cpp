@@ -542,6 +542,23 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
     } else if (memcmp(command, "autopower recalibrate", 20) == 0) {
       autoPower.recalibrate();
       strcpy(reply, "OK");
+    } else if (strcmp(command, "autopower txlevels") == 0) {
+      char *txLevels = autoPower.getTXVoltageRanges();
+      if (txLevels == nullptr || strlen(txLevels) == 0) {
+        strcpy(reply, "   TX Levels: Not set");
+      } else {
+        sprintf(reply, "   TX Levels: %s", txLevels);
+      }
+    } else if (strcmp(command, "autopower txlevels manual") == 0 || strcmp(command, "autopower txlevels off") == 0) {
+      autoPower.clearTXVoltageRanges();
+      strcpy(reply, "OK");
+    } else if (memcmp(command, "autopower txlevels ", 18) == 0) {
+      bool result = autoPower.setTXVoltageRanges(&command[18]);
+      if (!result) {
+        sprintf(reply, "Error, expected like: %s", SAMPLE_AUTOPOWER_TXLEVELS);
+      } else {
+        strcpy(reply, "OK");
+      }
     } else if (memcmp(command, "autopower", 9) == 0) {
       char buffer[256];
       sprintf(reply, "   Now: %dmV (%d%%)", board.getBattMilliVolts(), autoPower.getBattPercentSmoothed());
