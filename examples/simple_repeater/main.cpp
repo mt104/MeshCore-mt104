@@ -18,7 +18,6 @@ WiFiHelperClass WiFiHelper;
 #if defined(ESP32) or defined(NRF52_PLATFORM)
 #include "target.h"
 #include "helpers/BTHomeService.h"
-unsigned long last_bthome_send = 0;
 #endif
 
 #include "helpers/TagHelper.h"
@@ -171,7 +170,21 @@ void setup() {
 #if defined(ESP32) or defined(NRF52_PLATFORM)
   char nodeIdStr[7];
   mesh::Utils::toHex(nodeIdStr, the_mesh.getSelfId().pub_key, 3);
-  bthomeService.init(the_mesh.getNodePrefs()->node_name, nodeIdStr); // Initialize BTHome service for BLE sensor data
+  bthomeService.setType(BTHOME_REPEATER);
+  bthomeService.setAutoPower(&autoPower);
+  bthomeService.setMCUTemperatureDelegate([]() -> float {
+    // Provide the MCU temperature here
+    return board.getMCUTemperature();  // Replace with actual temperature reading from the board
+  });
+  bthomeService.setTXPowerDelegate([]() -> int8_t {
+    // Provide the TX power here
+    return the_mesh.getNodePrefs()->tx_power_dbm;
+  });
+  bthomeService.setNoiseFloorDelegate([]() -> int8_t {
+    // Provide the noise floor here
+    return radio_driver.getNoiseFloor();
+  });
+  bthomeService.init(the_mesh.getNodePrefs()->node_name, nodeIdStr);
 #endif
 
   // send out initial zero hop Advertisement to the mesh
@@ -258,13 +271,7 @@ void loop() {
 
 #if defined(ESP32) or defined(NRF52_PLATFORM)
   // Send BTHome sensor data periodically
-  if (millis() - last_bthome_send >= bthomeService.getIntervalSeconds() * 1000 || last_bthome_send > millis()) {
-    if (bthomeService.isEnabled()) {
-      // Update advertisment
-      bthomeService.sendSensorData(autoPower, radio_driver.getNoiseFloor(), the_mesh.getNodePrefs()->tx_power_dbm, board.getMCUTemperature());
-    }
-    last_bthome_send = millis();
-  }
+  bthomeService.loop();
 #endif
 
   the_mesh.loop();
