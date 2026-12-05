@@ -96,8 +96,16 @@ void AutoPower::recalibrate() {
     tagHelper.setIntValue((char *)tagHighestVoltageSeen, mvHighestVoltageSeen);
 }
 
+unsigned long lastAAutoPowerLoopMillis = 0;
 void AutoPower::loop() {
   unsigned long now = millis();
+
+  // See if the time went backwards and reset timers if necessary
+  if (now < lastAAutoPowerLoopMillis) {
+    lastAAutoPowerLoopMillis = 0;
+    lastTXLevelUpdate = 0;
+  }
+  lastAAutoPowerLoopMillis = now;
 
   // Use safe millis rollover subtraction
   if (now - lastUpdate >= 10000) {
