@@ -198,8 +198,26 @@ void BTHomeService::updateNeighboursSNR(uint8_t from, float snr) {
   }
 }
 
+unsigned long _lastTxPowerSent = 0;
+unsigned long _lastTemperatureSent = 0;
+unsigned long _lastNodeIdSent = 0;
+unsigned long _lastLowestVoltageSent = 0;
+unsigned long _lastHighestVoltageSent = 0;
+unsigned long _lastSafeVoltageSent = 0;
+
 unsigned long last_bthome_send = 0;
+unsigned long lastBTHomeLoopMillis = 0;
 void BTHomeService::loop() {
+  // See if the time went backwards and reset timers if necessary
+  if (millis() < lastBTHomeLoopMillis) {
+    _lastTxPowerSent = 0;
+    _lastTemperatureSent = 0;
+    _lastNodeIdSent = 0;
+    _lastLowestVoltageSent = 0;
+    _lastHighestVoltageSent = 0;
+    _lastSafeVoltageSent = 0;
+  }
+  lastBTHomeLoopMillis = millis();
   // Send BTHome sensor data periodically
   if (millis() - last_bthome_send >= bthomeService.getIntervalSeconds() * 1000 ||
       last_bthome_send > millis()) {
@@ -211,12 +229,6 @@ void BTHomeService::loop() {
   }
 }
 
-unsigned long _lastTxPowerSent = 0;
-unsigned long _lastTemperatureSent = 0;
-unsigned long _lastNodeIdSent = 0;
-unsigned long _lastLowestVoltageSent = 0;
-unsigned long _lastHighestVoltageSent = 0;
-unsigned long _lastSafeVoltageSent = 0;
 void BTHomeService::sendSensorData() {
 
   if (!isEnabled()) return;
