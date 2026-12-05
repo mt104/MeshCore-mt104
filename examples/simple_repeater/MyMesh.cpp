@@ -702,15 +702,31 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
   }
 
 #if defined(ESP32) or defined(NRF52_PLATFORM)
-  // If this is a flood packet then look in the path for the last hop
-  if (pkt->isRouteFlood()) {
-    // Who did we receive this packet from?  Look in the path for the last hop
-    if (pkt->getPathHashCount() > 0) {
+  if (pkt->isRouteDirect() && pkt->getPayloadType() == PAYLOAD_TYPE_TRACE) {
+    const uint8_t TRACE_HEADER_LEN = 9; // 4B tag + 4B auth + 1B flags
+    uint8_t hop_idx = pkt->getPathByteLen();
+
+    if (hop_idx > 0 && pkt->payload_len >= (TRACE_HEADER_LEN + hop_idx)) {
       float last_hop_snr = pkt->getSNR();
-      uint8_t heard_from = pkt->path[pkt->getPathByteLen() - 1];
-      bthomeService.updateNeighboursSNR(heard_from, last_hop_snr);
+      uint8_t heard_from = pkt->payload[TRACE_HEADER_LEN + hop_idx - 1];
+
+      // Replace `self_id.pub_key[0]` with however your firmware accesses this node's 1-byte hash
+      if (heard_from != self_id.pub_key[0]) {
+        //Serial.printf("Direct trace from %02X with SNR %.2f\n", heard_from, last_hop_snr);
+        bthomeService.updateNeighboursSNR(heard_from, last_hop_snr);
+      }
     }
   }
+
+    // If this is a flood packet then look in the path for the last hop
+    if (pkt->isRouteFlood()) {
+      // Who did we receive this packet from?  Look in the path for the last hop
+      if (pkt->getPathHashCount() > 0) {
+        float last_hop_snr = pkt->getSNR();
+        uint8_t heard_from = pkt->path[pkt->getPathByteLen() - 1];
+        bthomeService.updateNeighboursSNR(heard_from, last_hop_snr);
+      }
+    }
 #endif
 
   return Mesh::onRecvPacket(pkt);
