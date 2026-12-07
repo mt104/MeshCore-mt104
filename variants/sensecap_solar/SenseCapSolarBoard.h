@@ -35,12 +35,14 @@ public:
 #endif
 
 #if defined(P_LORA_TX_LED)
+#if !defined(DISABLE_TX_LED)
   void onBeforeTransmit() override {
     digitalWrite(P_LORA_TX_LED, HIGH);   // turn TX LED on
   }
   void onAfterTransmit() override {
     digitalWrite(P_LORA_TX_LED, LOW);   // turn TX LED off
   }
+#endif
 #endif
 
   uint16_t getBattMilliVolts() override {
