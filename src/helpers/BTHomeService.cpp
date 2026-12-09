@@ -307,15 +307,17 @@ void BTHomeService::sendSensorData() {
     sprintf(neighbourData, "SV %d", autoPower.getLowestSafeVoltage());
     _lastSafeVoltageSent = now;
   }
-  else if (neighbours[0].id != 0) {
-    // Neighbours' SNR data as text, one at once using first in array
-    sprintf(neighbourData, "%02X %0.2f", neighbours[0].id, neighbours[0].snr);
-    removeFirstNeighbour();
-  }
   else {
-    return; // Bail out if there's nothing to report
+    if (neighbours[0].id != 0) {
+      // Neighbours' SNR data as text, one at once using first in array
+      sprintf(neighbourData, "%02X %0.2f", neighbours[0].id, neighbours[0].snr);
+      removeFirstNeighbour();
+    } else {
+      // Dummy SNR data if no neighbours are available
+      sprintf(neighbourData, "00 0.00");
+    }
   }
-
+  
   // Add neighbour data to the payload
   payload[pos++] = 0x53;
   payload[pos++] = strlen(neighbourData);
