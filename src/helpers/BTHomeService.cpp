@@ -76,17 +76,28 @@ void BTHomeService::setIntervalSeconds(uint32_t interval) {
 }
 
 void BTHomeService::init(const char *deviceName, const char *nodeIdStr) {
+  // Check for null deviceName
+  if (deviceName == nullptr) {
+    Serial.println("Error: deviceName is null");
+    return;
+  }
+  // Check for null nodeIdStr
+  if (nodeIdStr == nullptr) {
+    Serial.println("Error: nodeIdStr is null");
+    return;
+  }
   // Store the device name for later use
   if (_name != nullptr) {
     free(_name);
   }
   _name = strdup(deviceName);
-  Serial.printf("Initializing BTHomeService with deviceName=%s\n", _name);
-  Serial.printf("Node ID string: %s\n", _nodeIdStr);
   if (_nodeIdStr != nullptr) {
     free(_nodeIdStr);
   }
   _nodeIdStr = strdup(nodeIdStr);
+
+  Serial.printf("Initializing BTHomeService with deviceName=%s\n", _name);
+  Serial.printf("Node ID string: %s\n", _nodeIdStr);
 
   // Load the interval from tagHelper
   _interval_seconds = atoi(tagHelper.getValue(keyInterval, "10"));
@@ -110,6 +121,10 @@ void BTHomeService::init(const char *deviceName, const char *nodeIdStr) {
   esp_ble_gap_config_local_privacy(false);
 
   pAdvertising = BLEDevice::getAdvertising();
+  if (pAdvertising == nullptr) {
+    Serial.println("Failed to get BLE advertising instance");
+    return;
+  }
 
   // Configure advertising parameters
   pAdvertising->setScanResponse(false);
@@ -246,13 +261,6 @@ void BTHomeService::sendSensorData() {
 
   payload[pos++] = 0x01;
   payload[pos++] = autoPower.getBattPercentSmoothed();
-  payload[pos++] = 0x0c;
-  uint16_t batteryVoltage = _autoPower->getBattMilliVoltsSmoothed();
-  payload[pos++] = (uint8_t)(batteryVoltage & 0xFF);
-  payload[pos++] = (uint8_t)((batteryVoltage >> 8) & 0xFF);
-  // Generic 8 bit signed integer sensor (noise floor)
-  payload[pos++] = 0x59;
-  payload[pos++] = (int8_t)(getNoiseFloor() & 0xFF);
 
   // Packets per minute
   float minutesSinceReset = (millis() - lastResetTime) / 60000.0f;
@@ -261,6 +269,11 @@ void BTHomeService::sendSensorData() {
   // Generic 8 bit unsigned integer sensor (packets per minute)
   payload[pos++] = 0x09;
   payload[pos++] = packetsPerMinute;
+
+  payload[pos++] = 0x0c;
+  uint16_t batteryVoltage = _autoPower->getBattMilliVoltsSmoothed();
+  payload[pos++] = (uint8_t)(batteryVoltage & 0xFF);
+  payload[pos++] = (uint8_t)((batteryVoltage >> 8) & 0xFF);
 
   // Neighbours' SNR to serial port for debugging, converting the 3 bytes in id to a string in hex
   #if false
@@ -310,11 +323,16 @@ void BTHomeService::sendSensorData() {
   else if (neighbours[0].id != 0) {
     // Neighbours' SNR data as text, one at once using first in array
     sprintf(neighbourData, "%02X %0.2f", neighbours[0].id, neighbours[0].snr);
+    Serial.printf("Reporting neighbour: ID=%02X SNR=%.2f\n", neighbours[0].id, neighbours[0].snr);
     removeFirstNeighbour();
   }
   else {
+    Serial.println("No neighbour data to report");
     return; // Bail out if there's nothing to report
   }
+
+  Serial.print("Neighbour data: ");
+  Serial.println(neighbourData);
 
   // Add neighbour data to the payload
   payload[pos++] = 0x53;
@@ -323,20 +341,34 @@ void BTHomeService::sendSensorData() {
     payload[pos++] = neighbourData[i];
   }
 
+  // Generic 8 bit signed integer sensor (noise floor)
+  payload[pos++] = 0x59;
+  payload[pos++] = (int8_t)(getNoiseFloor() & 0xFF);
+
+  // Output whole payload as hex for debugging
+  /*
+  Serial.print("Payload: ");
+  for (int i = 0; i < pos; i++) {
+    Serial.printf("%02X ", payload[i]);
+  }
+  Serial.println();
+  */
+
 #if defined(ESP32)
   BLEAdvertisementData advData;
-  advData.setFlags(0x06); // General Discoverable + BR/EDR Not Supported
+  advData.setFlags(0x06); // 3 bytes: General Discoverable + BR/EDR Not Supported
+  advData.setServiceData(
+      BLEUUID((uint16_t)0xFCD2),
+      std::string(reinterpret_cast<const char *>(payload), pos) // 4 + 20 = 24 bytes (preserves 0x00 bytes)
+  );
 
-  String payloadStr = "";
-  for (int i = 0; i < pos; i++) {
-    payloadStr += (char)payload[i];
-  }
-
-  advData.setServiceData(BLEUUID((uint16_t)0xFCD2), payloadStr.c_str());
-  advData.setName(_name);
+  BLEAdvertisementData scanRespData;
+  scanRespData.setName(_name); // 10 bytes moved out of primary 31-byte packet
 
   pAdvertising->stop();
+  pAdvertising->setScanResponse(true);
   pAdvertising->setAdvertisementData(advData);
+  pAdvertising->setScanResponseData(scanRespData);
   pAdvertising->start();
 #endif
 
