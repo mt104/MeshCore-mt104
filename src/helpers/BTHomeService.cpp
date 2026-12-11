@@ -213,12 +213,23 @@ void BTHomeService::updateNeighboursSNR(uint8_t from, float snr) {
   }
 }
 
+uint8_t BTHomeService::numRecentNeighbours() {
+  uint8_t count = 0;
+  for (int i = 0; i < BTHOME_MAX_NEIGHBOURS; i++) {
+    if (neighbours[i].id != 0) {
+      count++;
+    }
+  }
+  return count;
+}
+
 unsigned long _lastTxPowerSent = 0;
 unsigned long _lastTemperatureSent = 0;
 unsigned long _lastNodeIdSent = 0;
 unsigned long _lastLowestVoltageSent = 0;
 unsigned long _lastHighestVoltageSent = 0;
 unsigned long _lastSafeVoltageSent = 0;
+unsigned long _lastRecentNeighboursSent = 0;
 
 unsigned long last_bthome_send = 0;
 unsigned long lastBTHomeLoopMillis = 0;
@@ -231,6 +242,7 @@ void BTHomeService::loop() {
     _lastLowestVoltageSent = 0;
     _lastHighestVoltageSent = 0;
     _lastSafeVoltageSent = 0;
+    _lastRecentNeighboursSent = 0;
   }
   lastBTHomeLoopMillis = millis();
   // Send BTHome sensor data periodically
@@ -297,6 +309,7 @@ void BTHomeService::sendSensorData() {
   const uint32_t msIntervalSafeVoltage = 112000;
   const uint32_t msIntervalTXPower = 123000;
   const uint32_t msIntervalNodeId = 600000;
+  const uint32_t msIntervalRecentNeighbours = 130000;
 
   // Somewhere to build neighbour data, or something special, as text for the advertisement payload
   char neighbourData[10];
@@ -319,8 +332,10 @@ void BTHomeService::sendSensorData() {
   } else if (now - _lastSafeVoltageSent > msIntervalSafeVoltage || _lastSafeVoltageSent > now) {
     sprintf(neighbourData, "SV %d", autoPower.getLowestSafeVoltage());
     _lastSafeVoltageSent = now;
-  }
-  else if (neighbours[0].id != 0) {
+  } else if (now - _lastRecentNeighboursSent > msIntervalRecentNeighbours || _lastRecentNeighboursSent > now) {
+    sprintf(neighbourData, "RN %d", numRecentNeighbours());
+    _lastRecentNeighboursSent = now;
+  } else if (neighbours[0].id != 0) {
     // Neighbours' SNR data as text, one at once using first in array
     sprintf(neighbourData, "%02X %0.2f", neighbours[0].id, neighbours[0].snr);
     Serial.printf("Reporting neighbour: ID=%02X SNR=%.2f\n", neighbours[0].id, neighbours[0].snr);
