@@ -21,8 +21,7 @@ typedef enum {
 
 #if defined(ESP32) or defined(NRF52_PLATFORM)
 
-#define BTHOME_MAX_NEIGHBOURS 4
-#define BTHOME_INTERVAL_MS 20000
+#define BTHOME_MAX_NEIGHBOURS 40
 
 class BTHomeService {
 private:
