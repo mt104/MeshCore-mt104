@@ -104,7 +104,7 @@ void BTHomeService::init(const char *deviceName, const char *nodeIdStr) {
   Serial.printf("Interval seconds: %u\n", _interval_seconds);
 
   // Initialise _isEnabled based on the value stored in tagHelper, needed for first call
-  _isEnabled = strcmp(tagHelper.getValue(keyIsEnabled, "0"), "1") == 0;
+  _isEnabled = strcmp(tagHelper.getValue(keyIsEnabled, "1"), "1") == 0;
   Serial.printf("BTHomeService isEnabled: %d\n", _isEnabled);
 
   // If the service is not enabled, we should not proceed with initialization
