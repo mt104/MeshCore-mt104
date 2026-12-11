@@ -54,6 +54,7 @@ public:
   void resetNeighboursSNR();
   void removeFirstNeighbour();
   void updateNeighboursSNR(uint8_t from, float snr);
+  uint8_t numRecentNeighbours();
   void loop();
   void sendSensorData();
 
