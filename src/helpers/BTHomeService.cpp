@@ -137,9 +137,20 @@ void BTHomeService::init(const char *deviceName, const char *nodeIdStr) {
 #endif
 
 #if defined(NRF52_PLATFORM)
-  // Initialize Bluefruit
-  Bluefruit.begin();
-  Bluefruit.setTxPower(8); // Set transmit power (dBm)
+  static bool bluefruitBegun = false;
+  if (!bluefruitBegun) {
+    Bluefruit.begin();
+    bluefruitBegun = true;
+  }
+
+  Bluefruit.setTxPower(8); // Max +8 dBm on nRF52840 (+4 dBm on nRF52832)
+
+  // Configure static two-stage advertising parameters:
+  // Fast mode: 32 * 0.625ms = 20ms (for 2 seconds)
+  // Slow mode: 320 * 0.625ms = 200ms (after 2 seconds)
+  Bluefruit.Advertising.restartOnDisconnect(true);
+  Bluefruit.Advertising.setInterval(32, 320);
+  Bluefruit.Advertising.setFastTimeout(2);
 #endif
 
   resetPacketCounter();
@@ -280,7 +291,7 @@ void BTHomeService::sendSensorData() {
 
   // Packets per minute
   float minutesSinceReset = (millis() - lastResetTime) / 60000.0f;
-  uint8_t packetsPerMinute = (uint8_t)(packetsSinceReset / minutesSinceReset);
+  uint8_t packetsPerMinute = (minutesSinceReset > 0.0001f) ? (uint8_t)(packetsSinceReset / minutesSinceReset) : 0;
   resetPacketCounter();
   // Generic 8 bit unsigned integer sensor (packets per minute)
   payload[pos++] = 0x09;
@@ -316,7 +327,7 @@ void BTHomeService::sendSensorData() {
   const uint32_t msIntervalRecentNeighbours = 130000;
 
   // Somewhere to build neighbour data, or something special, as text for the advertisement payload
-  char neighbourData[10];
+  char neighbourData[20];
 
   if (_firstSendSinceReboot) {
     // Saying that we rebooted is most important, so we report it first
@@ -347,7 +358,7 @@ void BTHomeService::sendSensorData() {
     _lastRecentNeighboursSent = now;
   } else if (neighbours[0].id != 0) {
     // Neighbours' SNR data as text, one at once using first in array
-    sprintf(neighbourData, "%02X %0.2f", neighbours[0].id, neighbours[0].snr);
+    snprintf(neighbourData, sizeof(neighbourData), "%02X %0.2f", neighbours[0].id, neighbours[0].snr);
     Serial.printf("Reporting neighbour: ID=%02X SNR=%.2f\n", neighbours[0].id, neighbours[0].snr);
     removeFirstNeighbour();
   } else {
@@ -367,7 +378,7 @@ void BTHomeService::sendSensorData() {
 
   // Generic 8 bit signed integer sensor (noise floor)
   payload[pos++] = 0x59;
-  payload[pos++] = (int8_t)(getNoiseFloor() & 0xFF);
+  payload[pos++] = (getNoiseFloor != nullptr) ? (int8_t)(getNoiseFloor() & 0xFF) : 0;
 
   // Output whole payload as hex for debugging
   /*
@@ -397,31 +408,29 @@ void BTHomeService::sendSensorData() {
 #endif
 
 #if defined(NRF52_PLATFORM)
-  Bluefruit.Advertising.clearData();
+  // Stop active advertising so the SoftDevice accepts the updated payload
+  // and resets the 2-second fast-burst window for the new packet
+  if (Bluefruit.Advertising.isRunning()) {
+    Bluefruit.Advertising.stop();
+  }
 
-  // Flags: General Discoverable, BR/EDR Not Supported
+  Bluefruit.Advertising.clearData();
+  Bluefruit.ScanResponse.clearData();
+
+  // Flags: General Discoverable, BR/EDR Not Supported (3 bytes)
   Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
 
   // Add Service Data (0x16) containing the BTHome payload
-  Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, payload, pos);
+  bool ok = Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, payload, pos);
+  if (!ok) {
+    Serial.printf("ERROR: BTHome addData failed (pos=%d)\n", pos);
+  }
 
-  // Device Name in scan response to save payload space
+  // Device Name in scan response to save primary payload space
   Bluefruit.ScanResponse.addName();
 
-  /*
-   * Advertising interval:
-   * Fast Advertising: 100ms for quick discovery
-   * Slow Advertising: 1000ms for battery savings
-   */
-  Bluefruit.Advertising.restartOnDisconnect(true);
-  Bluefruit.Advertising.setInterval(160, 160); // units of 0.625ms -> 1600 * 0.625ms = 1000ms (1 second)
-  Bluefruit.Advertising.setFastTimeout(0);
-
-  if (!_bluefruitAdvertising) {
-    Bluefruit.Advertising.start(0);
-    _bluefruitAdvertising = true;
-  }
+  // Start advertising indefinitely (2s @ 20ms burst, then 200ms slow until next update)
+  Bluefruit.Advertising.start(0);
 #endif
-
 }
 #endif
