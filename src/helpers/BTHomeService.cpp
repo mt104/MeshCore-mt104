@@ -243,6 +243,7 @@ unsigned long _lastLowestVoltageSent = 0;
 unsigned long _lastHighestVoltageSent = 0;
 unsigned long _lastSafeVoltageSent = 0;
 unsigned long _lastRecentNeighboursSent = 0;
+unsigned long _lastPPMSent = 0;
 
 unsigned long last_bthome_send = 0;
 unsigned long lastBTHomeLoopMillis = 0;
@@ -256,6 +257,7 @@ void BTHomeService::loop() {
     _lastHighestVoltageSent = 0;
     _lastSafeVoltageSent = 0;
     _lastRecentNeighboursSent = 0;
+    _lastPPMSent = 0;
   }
   lastBTHomeLoopMillis = millis();
   // Send BTHome sensor data periodically
@@ -289,6 +291,7 @@ void BTHomeService::sendSensorData() {
   payload[pos++] = 0x01;
   payload[pos++] = autoPower.getBattPercentSmoothed();
 
+  /*
   // Packets per minute
   float minutesSinceReset = (millis() - lastResetTime) / 60000.0f;
   uint8_t packetsPerMinute = (minutesSinceReset > 0.0001f) ? (uint8_t)(packetsSinceReset / minutesSinceReset) : 0;
@@ -296,6 +299,7 @@ void BTHomeService::sendSensorData() {
   // Generic 8 bit unsigned integer sensor (packets per minute)
   payload[pos++] = 0x09;
   payload[pos++] = packetsPerMinute;
+  */
 
   payload[pos++] = 0x0c;
   uint16_t batteryVoltage = _autoPower->getBattMilliVoltsSmoothed();
@@ -325,6 +329,7 @@ void BTHomeService::sendSensorData() {
   const uint32_t msIntervalTXPower = 123000;
   const uint32_t msIntervalNodeId = 600000;
   const uint32_t msIntervalRecentNeighbours = 130000;
+  const uint32_t msIntervalPPM = 121000;
 
   // Somewhere to build neighbour data, or something special, as text for the advertisement payload
   char neighbourData[20];
@@ -356,6 +361,12 @@ void BTHomeService::sendSensorData() {
              _lastRecentNeighboursSent > now) {
     sprintf(neighbourData, "RN %d", numRecentNeighbours());
     _lastRecentNeighboursSent = now;
+  } else if (now - _lastPPMSent > msIntervalPPM || _lastPPMSent > now) {
+    float minutesSinceReset = (millis() - lastResetTime) / 60000.0f;
+    uint8_t packetsPerMinute = (minutesSinceReset > 0.0001f) ? (uint8_t)(packetsSinceReset / minutesSinceReset) : 0;
+    resetPacketCounter();
+    sprintf(neighbourData, "PPM %d", packetsPerMinute);
+    _lastPPMSent = now;
   } else if (neighbours[0].id != 0) {
     // Neighbours' SNR data as text, one at once using first in array
     snprintf(neighbourData, sizeof(neighbourData), "%02X %0.2f", neighbours[0].id, neighbours[0].snr);
