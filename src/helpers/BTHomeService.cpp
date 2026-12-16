@@ -190,6 +190,8 @@ void BTHomeService::removeFirstNeighbour() {
 }
 
 void BTHomeService::updateNeighboursSNR(uint8_t from, float snr) {
+  // Bail out early if from is 0 (invalid)
+  if (from == 0) return;
   bool handled = false;
   // If we already know about this neighbour, update its SNR; otherwise, add it to the list
   for (int i = 0; i < BTHOME_MAX_NEIGHBOURS; i++) {
