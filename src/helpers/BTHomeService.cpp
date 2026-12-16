@@ -258,6 +258,8 @@ void BTHomeService::loop() {
   }
 }
 
+bool _firstSendSinceReboot = true;
+bool _nodeIdSentSinceReboot = false;
 void BTHomeService::sendSensorData() {
 
   if (!isEnabled()) return;
@@ -316,25 +318,31 @@ void BTHomeService::sendSensorData() {
   // Somewhere to build neighbour data, or something special, as text for the advertisement payload
   char neighbourData[10];
 
-  // If TX power has changed send that in neighbourData instead of SNR
-  if (_type == BTHOME_REPEATER && getTXPower != nullptr && (now - _lastTxPowerSent > msIntervalTXPower || _lastTxPowerSent > now)) {
+  if (_firstSendSinceReboot) {
+    // Saying that we rebooted is most important, so we report it first
+    sprintf(neighbourData, "reboot");
+    _firstSendSinceReboot = false;
+  } else if (!_nodeIdSentSinceReboot || (now - _lastNodeIdSent > msIntervalNodeId || _lastNodeIdSent > now)) {
+    // If we haven't sent the node ID since reboot, we report it next
+    sprintf(neighbourData, "I %s", _nodeIdStr);
+    _nodeIdSentSinceReboot = true;
+    _lastNodeIdSent = now;
+  } else if (_type == BTHOME_REPEATER && getTXPower != nullptr &&
+             (now - _lastTxPowerSent > msIntervalTXPower || _lastTxPowerSent > now)) {
     sprintf(neighbourData, "TX %d", getTXPower());
     _lastTxPowerSent = now;
-  }
-  else if (_type == BTHOME_REPEATER && getMCUTemperature != nullptr && (now - _lastTemperatureSent > msIntervalTemperature || _lastTemperatureSent > now)) {
+  } else if (_type == BTHOME_REPEATER && getMCUTemperature != nullptr &&
+             (now - _lastTemperatureSent > msIntervalTemperature || _lastTemperatureSent > now)) {
     sprintf(neighbourData, "TC %.2f", getMCUTemperature());
     _lastTemperatureSent = now;
-  }
-  else if (now - _lastNodeIdSent > msIntervalNodeId || _lastNodeIdSent > now) {
-    sprintf(neighbourData, "I %s", _nodeIdStr);
-    _lastNodeIdSent = now;
   } else if (now - _lastHighestVoltageSent > msIntervalHighestVoltage || _lastHighestVoltageSent > now) {
     sprintf(neighbourData, "HV %d", autoPower.getHighestVoltageSeen());
     _lastHighestVoltageSent = now;
   } else if (now - _lastSafeVoltageSent > msIntervalSafeVoltage || _lastSafeVoltageSent > now) {
     sprintf(neighbourData, "SV %d", autoPower.getLowestSafeVoltage());
     _lastSafeVoltageSent = now;
-  } else if (now - _lastRecentNeighboursSent > msIntervalRecentNeighbours || _lastRecentNeighboursSent > now) {
+  } else if (now - _lastRecentNeighboursSent > msIntervalRecentNeighbours ||
+             _lastRecentNeighboursSent > now) {
     sprintf(neighbourData, "RN %d", numRecentNeighbours());
     _lastRecentNeighboursSent = now;
   } else if (neighbours[0].id != 0) {
@@ -342,8 +350,7 @@ void BTHomeService::sendSensorData() {
     sprintf(neighbourData, "%02X %0.2f", neighbours[0].id, neighbours[0].snr);
     Serial.printf("Reporting neighbour: ID=%02X SNR=%.2f\n", neighbours[0].id, neighbours[0].snr);
     removeFirstNeighbour();
-  }
-  else {
+  } else {
     Serial.println("No neighbour data to report");
     return; // Bail out if there's nothing to report
   }
