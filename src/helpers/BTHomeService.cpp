@@ -248,13 +248,13 @@ void BTHomeService::loop() {
   }
   lastBTHomeLoopMillis = millis();
   // Send BTHome sensor data periodically
-  if (millis() - last_bthome_send >= bthomeService.getIntervalSeconds() * 1000 ||
-      last_bthome_send > millis()) {
+  uint32_t now = millis();
+  if (now - last_bthome_send >= (uint32_t)bthomeService.getIntervalSeconds() * 1000UL) {
+    last_bthome_send = now;
     if (bthomeService.isEnabled()) {
       // Update advertisment
       bthomeService.sendSensorData();
     }
-    last_bthome_send = millis();
   }
 }
 
