@@ -31,7 +31,7 @@ private:
   unsigned long lastResetTime = 0;
   // Struct to hold neighbour information
   struct Neighbour {
-    uint8_t id;
+    char id[9];
     float snr;
   };
   Neighbour neighbours[BTHOME_MAX_NEIGHBOURS];
@@ -53,7 +53,7 @@ public:
   void incrementPacketCounter();
   void resetNeighboursSNR();
   void removeFirstNeighbour();
-  void updateNeighboursSNR(uint8_t from, float snr);
+  void updateNeighboursSNR(char *from, float snr);
   uint8_t numRecentNeighbours();
   void loop();
   void sendSensorData();
