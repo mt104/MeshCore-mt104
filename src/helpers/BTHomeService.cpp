@@ -188,7 +188,7 @@ void BTHomeService::incrementPacketCounter() {
 void BTHomeService::resetNeighboursSNR() {
   // Zero out id and SNR for all neighbours
   for (int i = 0; i < BTHOME_MAX_NEIGHBOURS; i++) {
-    neighbours[i].id = 0;
+    neighbours[i].id[0] = '\0';
     neighbours[i].snr = 0.0f;
   }
 }
@@ -197,17 +197,17 @@ void BTHomeService::removeFirstNeighbour() {
   for (int i = 0; i < BTHOME_MAX_NEIGHBOURS - 1; i++) {
     neighbours[i] = neighbours[i + 1];
   }
-  neighbours[BTHOME_MAX_NEIGHBOURS - 1].id = 0;
+  neighbours[BTHOME_MAX_NEIGHBOURS - 1].id[0] = '\0';
   neighbours[BTHOME_MAX_NEIGHBOURS - 1].snr = 0.0f;
 }
 
-void BTHomeService::updateNeighboursSNR(uint8_t from, float snr) {
+void BTHomeService::updateNeighboursSNR(char *from, float snr) {
   // Bail out early if from is 0 (invalid)
   if (from == 0) return;
   bool handled = false;
   // If we already know about this neighbour, update its SNR; otherwise, add it to the list
   for (int i = 0; i < BTHOME_MAX_NEIGHBOURS; i++) {
-    if (neighbours[i].id == from) {
+    if (strcmp(neighbours[i].id, from) == 0) {
       // Only update if higher SNR than previously recorded
       if (snr > neighbours[i].snr) {
         neighbours[i].snr = snr;
@@ -219,8 +219,9 @@ void BTHomeService::updateNeighboursSNR(uint8_t from, float snr) {
   if (handled) return;
   // If we didn't find the neighbour, add it to the first empty slot
   for (int i = 0; i < BTHOME_MAX_NEIGHBOURS; i++) {
-    if (neighbours[i].id == 0) {
-      neighbours[i].id = from;
+    if (neighbours[i].id[0] == '\0') {
+      snprintf(neighbours[i].id, sizeof(neighbours[i].id), "%s", from);
+      neighbours[i].id[sizeof(neighbours[i].id) - 1] = '\0';
       neighbours[i].snr = snr;
       break;
     }
@@ -230,7 +231,7 @@ void BTHomeService::updateNeighboursSNR(uint8_t from, float snr) {
 uint8_t BTHomeService::numRecentNeighbours() {
   uint8_t count = 0;
   for (int i = 0; i < BTHOME_MAX_NEIGHBOURS; i++) {
-    if (neighbours[i].id != 0) {
+    if (neighbours[i].id[0] != '\0') {
       count++;
     }
   }
@@ -368,10 +369,10 @@ void BTHomeService::sendSensorData() {
     resetPacketCounter();
     sprintf(neighbourData, "PPM %d", packetsPerMinute);
     _lastPPMSent = now;
-  } else if (neighbours[0].id != 0) {
+  } else if (neighbours[0].id[0] != '\0') {
     // Neighbours' SNR data as text, one at once using first in array
-    snprintf(neighbourData, sizeof(neighbourData), "%02X %0.2f", neighbours[0].id, neighbours[0].snr);
-    Serial.printf("Reporting neighbour: ID=%02X SNR=%.2f\n", neighbours[0].id, neighbours[0].snr);
+    snprintf(neighbourData, sizeof(neighbourData), "%s %0.2f", neighbours[0].id, neighbours[0].snr);
+    Serial.printf("Reporting neighbour: ID=%s SNR=%.2f\n", neighbours[0].id, neighbours[0].snr);
     removeFirstNeighbour();
   } else {
     Serial.println("No neighbour data to report");

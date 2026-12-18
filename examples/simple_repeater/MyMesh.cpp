@@ -706,27 +706,38 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
     const uint8_t TRACE_HEADER_LEN = 9; // 4B tag + 4B auth + 1B flags
     uint8_t hop_idx = pkt->getPathByteLen();
 
-    if (hop_idx > 0 && pkt->payload_len >= (TRACE_HEADER_LEN + hop_idx)) {
+    if (hop_idx > 0 && pkt->payload_len >= (TRACE_HEADER_LEN + hop_idx) && pkt->getPathHashSize() == 1) {
       float last_hop_snr = pkt->getSNR();
       uint8_t heard_from = pkt->payload[TRACE_HEADER_LEN + hop_idx - 1];
 
       // Replace `self_id.pub_key[0]` with however your firmware accesses this node's 1-byte hash
       if (heard_from != self_id.pub_key[0]) {
         //Serial.printf("Direct trace from %02X with SNR %.2f\n", heard_from, last_hop_snr);
-        bthomeService.updateNeighboursSNR(heard_from, last_hop_snr);
+        char idStr[3];
+        snprintf(idStr, sizeof(idStr), "%02X", heard_from);
+        bthomeService.updateNeighboursSNR(idStr, last_hop_snr);
       }
     }
   }
 
-    // If this is a flood packet then look in the path for the last hop
-    if (pkt->isRouteFlood()) {
-      // Who did we receive this packet from?  Look in the path for the last hop
-      if (pkt->getPathHashCount() > 0) {
-        float last_hop_snr = pkt->getSNR();
-        uint8_t heard_from = pkt->path[pkt->getPathByteLen() - 1];
-        bthomeService.updateNeighboursSNR(heard_from, last_hop_snr);
+  // If this is a flood packet then look in the path for the last hop
+  if (pkt->isRouteFlood()) {
+    // Who did we receive this packet from? Look in the path for the last hop
+    if (pkt->getPathHashCount() > 0) {
+      float last_hop_snr = pkt->getSNR();
+      uint8_t hash_size = pkt->getPathHashSize();
+      const uint8_t *last_hop = &pkt->path[pkt->getPathByteLen() - hash_size];
+
+      // 2 hex chars per byte + 1 null terminator (max 4 bytes -> 9 chars)
+      char heard_from[9];
+      for (uint8_t i = 0; i < hash_size; i++) {
+        snprintf(&heard_from[i * 2], 3, "%02X", last_hop[i]);
       }
+      heard_from[hash_size * 2] = '\0';
+
+      bthomeService.updateNeighboursSNR(heard_from, last_hop_snr);
     }
+  }
 #endif
 
   return Mesh::onRecvPacket(pkt);
