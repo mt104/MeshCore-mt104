@@ -143,6 +143,7 @@ void BTHomeService::init(const char *deviceName, const char *nodeIdStr) {
     bluefruitBegun = true;
   }
 
+  Bluefruit.setName(_name);
   Bluefruit.setTxPower(8); // Max +8 dBm on nRF52840 (+4 dBm on nRF52832)
 
   // Configure static two-stage advertising parameters:
