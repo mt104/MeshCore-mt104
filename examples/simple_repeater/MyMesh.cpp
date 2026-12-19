@@ -732,10 +732,8 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
       char heard_from[9];
       for (uint8_t i = 0; i < hash_size; i++) {
         snprintf(&heard_from[i * 2], 3, "%02X", last_hop[i]);
+        bthomeService.updateNeighboursSNR(heard_from, last_hop_snr);
       }
-      heard_from[hash_size * 2] = '\0';
-
-      bthomeService.updateNeighboursSNR(heard_from, last_hop_snr);
     }
   }
 #endif
