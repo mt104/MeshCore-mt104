@@ -389,6 +389,7 @@ void BTHomeService::sendSensorData() {
     payload[pos++] = neighbourData[i];
   }
 
+  //TODO: Change this to be periodically sent via the neighbour data field instead, freeing up 2 bytes in the payload
   // Generic 8 bit signed integer sensor (noise floor)
   payload[pos++] = 0x59;
   payload[pos++] = (getNoiseFloor != nullptr) ? (int8_t)(getNoiseFloor() & 0xFF) : 0;
