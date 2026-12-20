@@ -290,6 +290,7 @@ void BTHomeService::sendSensorData() {
 
   payload[pos++] = 0x40;
 
+  //TODO: Remove this and make HA automation derive the battery percentage from the voltage instead
   payload[pos++] = 0x01;
   payload[pos++] = autoPower.getBattPercentSmoothed();
 
