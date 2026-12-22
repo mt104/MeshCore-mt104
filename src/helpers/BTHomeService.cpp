@@ -238,6 +238,11 @@ uint8_t BTHomeService::numRecentNeighbours() {
   return count;
 }
 
+void BTHomeService::onAdvertReceived(const char* keyHex, const char* name) {
+  // Default implementation does nothing
+  Serial.printf("BTHomeService::onAdvertReceived(): keyHex=%s, name=%s\n", keyHex, name);
+}
+
 unsigned long _lastTxPowerSent = 0;
 unsigned long _lastTemperatureSent = 0;
 unsigned long _lastNodeIdSent = 0;

@@ -2,6 +2,8 @@
 #include <target.h>
 #include "helpers/TagHelper.h"
 #include "helpers/AutoPower.h"
+#include "helpers/BTHomeService.h"
+#include "helpers/AdvertDataHelpers.h"
 //#include <Arduino.h>
 
 namespace mesh {
@@ -335,8 +337,21 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
           onAdvertRecv(pkt, id, timestamp, app_data, app_data_len);
           action = routeRecvPacket(pkt);
 
+          // How many hops has this advert taken so far?
+          int hop_count = pkt->getPathHashCount();
+
+          // Maybe process the advert for BTHome service as well
+          if (hop_count < 2) {
+            AdvertDataParser parser(app_data, app_data_len);
+            if (parser.isValid() && parser.hasName()) {
+              char keyHex[7];
+              snprintf(keyHex, sizeof(keyHex), "%02X%02X%02X", id.pub_key[0], id.pub_key[1], id.pub_key[2]);
+              bthomeService.onAdvertReceived(keyHex, parser.getName());
+            }
+          }
+
           // Try to synchronize local RTC with incoming advert timestamps from close peers
-          if (pkt->getPathHashCount() < 2 && tagHelper.getBoolValue((char *)keyTagClockAutoEnabled, false)) {
+          if (hop_count < 2 && tagHelper.getBoolValue((char *)keyTagClockAutoEnabled, false)) {
             // Get the timestamp field as a uint32_t from bytes 32 to 35 of the payload
             uint32_t advert_unixtime;
             memcpy(&advert_unixtime, &pkt->payload[32], 4);

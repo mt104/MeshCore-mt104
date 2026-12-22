@@ -61,6 +61,7 @@ public:
   void removeFirstNeighbour();
   void updateNeighboursSNR(char *from, float snr);
   uint8_t numRecentNeighbours();
+  void onAdvertReceived(const char *keyHex, const char *name);
   void loop();
   void sendSensorData();
 
