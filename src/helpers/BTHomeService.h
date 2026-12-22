@@ -19,6 +19,12 @@ typedef enum {
   BTHOME_COMPANION,
 } BTHomeType;
 
+typedef enum {
+  BTHOME_PACKET_TYPE_NORMAL,
+  BTHOME_PACKET_TYPE_NEIGHBOUR,
+} BTHomePacketType;
+
+
 #if defined(ESP32) or defined(NRF52_PLATFORM)
 
 #define BTHOME_MAX_NEIGHBOURS 40
