@@ -343,7 +343,7 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
           // Maybe process the advert for BTHome service as well
           if (hop_count < 2) {
             AdvertDataParser parser(app_data, app_data_len);
-            if (parser.isValid() && parser.hasName()) {
+            if (parser.isValid() && parser.getType() == ADV_TYPE_REPEATER && parser.hasName()) {
               char keyHex[7];
               snprintf(keyHex, sizeof(keyHex), "%02X%02X%02X", id.pub_key[0], id.pub_key[1], id.pub_key[2]);
               bthomeService.onAdvertReceived(keyHex, parser.getName());
