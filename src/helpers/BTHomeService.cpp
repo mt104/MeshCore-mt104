@@ -476,13 +476,14 @@ void BTHomeService::sendSensorData() {
 
     // Basic header for the neighbour packet, with key which we're expecting to be 3 bytes as a 6 character hex string
     sprintf(neighbourData, "N%s", adverts[_advertIndexInProgress].keyHex);
+
     // Append which chunk we're on
     sprintf(neighbourData + strlen(neighbourData), "%d", _advertChunkThisTime + 1);
     // Append how many chunks there are in total
-    uint8_t advertChunkTotal = strlen(adverts[_advertIndexInProgress].name) / 10 + 1;
+    uint8_t advertChunkTotal = strlen(adverts[_advertIndexInProgress].name) / BTHOME_ADVERT_CHUNK_SIZE + 1;
     sprintf(neighbourData + strlen(neighbourData), "%d", advertChunkTotal);
     // Append this chunk of the advert name
-    strncpy(neighbourData + strlen(neighbourData), adverts[_advertIndexInProgress].name + _advertChunkThisTime * 10, 10);
+    strncpy(neighbourData + strlen(neighbourData), adverts[_advertIndexInProgress].name + _advertChunkThisTime * BTHOME_ADVERT_CHUNK_SIZE, BTHOME_ADVERT_CHUNK_SIZE);
     neighbourData[strlen(neighbourData)] = '\0'; // Ensure null-termination
 
     // Add neighbour data to the payload
