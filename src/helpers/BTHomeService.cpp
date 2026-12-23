@@ -239,8 +239,58 @@ uint8_t BTHomeService::numRecentNeighbours() {
 }
 
 void BTHomeService::onAdvertReceived(const char* keyHex, const char* name) {
-  // Default implementation does nothing
   Serial.printf("BTHomeService::onAdvertReceived(): keyHex=%s, name=%s\n", keyHex, name);
+  expireAdverts();
+  // If we already know about this advert, update it; otherwise, add it to the list
+  bool handled = false;
+  for (int i = 0; i < BTHOME_MAX_ADVERTS; i++) {
+    if (strcmp(adverts[i].keyHex, keyHex) == 0) {
+      snprintf(adverts[i].name, sizeof(adverts[i].name), "%s", name);
+      adverts[i].name[sizeof(adverts[i].name) - 1] = '\0';
+      adverts[i].lastSeen = millis();
+      adverts[i].lastSent = 0;
+      handled = true;
+      break;
+    }
+  }
+  if (handled) return;
+  for (int i = 0; i < BTHOME_MAX_ADVERTS; i++) {
+    if (adverts[i].keyHex[0] == '\0') {
+      snprintf(adverts[i].keyHex, sizeof(adverts[i].keyHex), "%s", keyHex);
+      adverts[i].keyHex[sizeof(adverts[i].keyHex) - 1] = '\0';
+      snprintf(adverts[i].name, sizeof(adverts[i].name), "%s", name);
+      adverts[i].name[sizeof(adverts[i].name) - 1] = '\0';
+      adverts[i].lastSeen = millis();
+      adverts[i].lastSent = 0;
+      break;
+    }
+  }
+}
+
+void BTHomeService::expireAdverts() {
+  unsigned long now = millis();
+  for (int i = 0; i < BTHOME_MAX_ADVERTS; i++) {
+    if (adverts[i].keyHex[0] != '\0' && ((now - adverts[i].lastSeen > 86400000) || (now - adverts[i].lastSent < 0))) { // Expire after 24 hours or if lastSent is in the future
+      adverts[i].keyHex[0] = '\0';
+      adverts[i].name[0] = '\0';
+      adverts[i].lastSeen = 0;
+      adverts[i].lastSent = 0;
+    }
+  }
+}
+
+int8_t BTHomeService::indexOfLeastRecentlySentAdvert() {
+  int8_t index = 0;
+  unsigned long oldest = millis();
+  bool found = false;
+  for (int i = 0; i < BTHOME_MAX_ADVERTS; i++) {
+    if (adverts[i].keyHex[0] != '\0' && adverts[i].lastSent < oldest) {
+      oldest = adverts[i].lastSent;
+      index = i;
+      found = true;
+    }
+  }
+  return found ? index : -1;
 }
 
 unsigned long _lastTxPowerSent = 0;
@@ -281,6 +331,8 @@ void BTHomeService::loop() {
 bool _firstSendSinceReboot = true;
 bool _nodeIdSentSinceReboot = false;
 uint8_t _sendsSinceNeighbourSent = 0;
+int8_t _advertIndexInProgress = -1;
+uint8_t _advertChunkThisTime = - 1;
 void BTHomeService::sendSensorData() {
 
   if (!isEnabled()) return;
@@ -298,9 +350,16 @@ void BTHomeService::sendSensorData() {
 
   // What type of packet are we sending this time?
   BTHomePacketType bthomepackettype = BTHOME_PACKET_TYPE_NORMAL;
-  if (_sendsSinceNeighbourSent >= 4) {
-    bthomepackettype = BTHOME_PACKET_TYPE_NEIGHBOUR;
-    _sendsSinceNeighbourSent = 0;
+  if (_sendsSinceNeighbourSent >= 4 || _advertIndexInProgress != -1) {
+    if (_advertIndexInProgress == -1) {
+      _advertIndexInProgress = indexOfLeastRecentlySentAdvert();
+      _advertChunkThisTime = 0;
+    }
+    if (_advertIndexInProgress != -1) {
+      bthomepackettype = BTHOME_PACKET_TYPE_NEIGHBOUR;
+    } else {
+      _sendsSinceNeighbourSent = 0; // Reset the counter if we couldn't find an advert to send
+    }
   }
   if (bthomepackettype != BTHOME_PACKET_TYPE_NEIGHBOUR) {
     _sendsSinceNeighbourSent++;
@@ -400,12 +459,32 @@ void BTHomeService::sendSensorData() {
     payload[pos++] = (getNoiseFloor != nullptr) ? (int8_t)(getNoiseFloor() & 0xFF) : 0;
 
   } else if (bthomepackettype == BTHOME_PACKET_TYPE_NEIGHBOUR) {
-    sprintf(neighbourData, "N000000Test01234567");
+    //sprintf(neighbourData, "N000000Test01234567");
+
+    // Basic header for the neighbour packet, with key which we're expecting to be 3 bytes as a 6 character hex string
+    sprintf(neighbourData, "N%s", adverts[_advertIndexInProgress].keyHex);
+    // Append which chunk we're on
+    sprintf(neighbourData + strlen(neighbourData), "%d", _advertChunkThisTime + 1);
+    // Append how many chunks there are in total
+    uint8_t advertChunkTotal = strlen(adverts[_advertIndexInProgress].name) / 10 + 1;
+    sprintf(neighbourData + strlen(neighbourData), "%d", advertChunkTotal);
+    // Append this chunk of the advert name
+    strncpy(neighbourData + strlen(neighbourData), adverts[_advertIndexInProgress].name + _advertChunkThisTime * 10, 10);
+    neighbourData[strlen(neighbourData)] = '\0'; // Ensure null-termination
+
     // Add neighbour data to the payload
     payload[pos++] = 0x53;
     payload[pos++] = strlen(neighbourData);
     for (int i = 0; i < strlen(neighbourData); i++) {
       payload[pos++] = neighbourData[i];
+    }
+
+    // Is this the last chunk for this advert?
+    if (_advertChunkThisTime >= advertChunkTotal - 1) {
+      _advertIndexInProgress = -1; // Reset the advert in progress
+      _sendsSinceNeighbourSent = 0; // Reset the counter for neighbour sends
+    } else {
+      _advertChunkThisTime++; // Move to the next chunk for the next time
     }
   }
 

@@ -28,6 +28,7 @@ typedef enum {
 #if defined(ESP32) or defined(NRF52_PLATFORM)
 
 #define BTHOME_MAX_NEIGHBOURS 40
+#define BTHOME_MAX_ADVERTS 40
 
 class BTHomeService {
 private:
@@ -35,12 +36,22 @@ private:
   bool isInitialized = false;
   uint8_t packetsSinceReset = 0;
   unsigned long lastResetTime = 0;
+
   // Struct to hold neighbour information
   struct Neighbour {
     char id[9];
     float snr;
   };
   Neighbour neighbours[BTHOME_MAX_NEIGHBOURS];
+
+  // Strcut to hold received repeater advert information
+  struct RepeaterAdvert {
+    char keyHex[7];
+    char name[32];
+    unsigned long lastSeen;
+    unsigned long lastSent;
+  };
+  RepeaterAdvert adverts[BTHOME_MAX_ADVERTS];
 
 public:
   void setType(BTHomeType type);
@@ -62,6 +73,8 @@ public:
   void updateNeighboursSNR(char *from, float snr);
   uint8_t numRecentNeighbours();
   void onAdvertReceived(const char *keyHex, const char *name);
+  void expireAdverts();
+  int8_t indexOfLeastRecentlySentAdvert();
   void loop();
   void sendSensorData();
 
