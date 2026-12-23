@@ -112,6 +112,10 @@ void BTHomeService::init(const char *deviceName, const char *nodeIdStr) {
     return;
   }
 
+  // Clear old adverts and add ourselves
+  clearAdverts();
+  onAdvertReceived(_nodeIdStr, _name);
+
   if (isInitialized) return;
 
 #if defined(ESP32)
@@ -264,6 +268,15 @@ void BTHomeService::onAdvertReceived(const char* keyHex, const char* name) {
       adverts[i].lastSent = 0;
       break;
     }
+  }
+}
+
+void BTHomeService::clearAdverts() {
+  for (int i = 0; i < BTHOME_MAX_ADVERTS; i++) {
+    adverts[i].keyHex[0] = '\0';
+    adverts[i].name[0] = '\0';
+    adverts[i].lastSeen = 0;
+    adverts[i].lastSent = 0;
   }
 }
 
@@ -481,6 +494,7 @@ void BTHomeService::sendSensorData() {
 
     // Is this the last chunk for this advert?
     if (_advertChunkThisTime >= advertChunkTotal - 1) {
+      adverts[_advertIndexInProgress].lastSent = millis(); // Update the last sent time for this advert
       _advertIndexInProgress = -1; // Reset the advert in progress
       _sendsSinceNeighbourSent = 0; // Reset the counter for neighbour sends
     } else {

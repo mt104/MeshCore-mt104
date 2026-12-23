@@ -73,6 +73,7 @@ public:
   void updateNeighboursSNR(char *from, float snr);
   uint8_t numRecentNeighbours();
   void onAdvertReceived(const char *keyHex, const char *name);
+  void clearAdverts();
   void expireAdverts();
   int8_t indexOfLeastRecentlySentAdvert();
   void loop();
