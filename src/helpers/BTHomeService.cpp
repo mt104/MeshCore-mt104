@@ -363,7 +363,7 @@ void BTHomeService::sendSensorData() {
 
   // What type of packet are we sending this time?
   BTHomePacketType bthomepackettype = BTHOME_PACKET_TYPE_NORMAL;
-  if (_sendsSinceNeighbourSent >= 4 || _advertIndexInProgress != -1) {
+  if (_sendsSinceNeighbourSent >= BTHOME_ADVERT_INTERVAL_SENDS || _advertIndexInProgress != -1) {
     if (_advertIndexInProgress == -1) {
       _advertIndexInProgress = indexOfLeastRecentlySentAdvert();
       _advertChunkThisTime = 0;

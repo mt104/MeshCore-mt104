@@ -30,6 +30,7 @@ typedef enum {
 #define BTHOME_MAX_NEIGHBOURS 40
 #define BTHOME_MAX_ADVERTS 40
 #define BTHOME_ADVERT_CHUNK_SIZE 10
+#define BTHOME_ADVERT_INTERVAL_SENDS 100
 
 class BTHomeService {
 private:
