@@ -112,6 +112,10 @@ void BTHomeService::init(const char *deviceName, const char *nodeIdStr) {
     return;
   }
 
+  // Clear old adverts and add ourselves
+  clearAdverts();
+  onAdvertReceived(_nodeIdStr, _name);
+
   if (isInitialized) return;
 
 #if defined(ESP32)
@@ -238,6 +242,70 @@ uint8_t BTHomeService::numRecentNeighbours() {
   return count;
 }
 
+void BTHomeService::onAdvertReceived(const char* keyHex, const char* name) {
+  Serial.printf("BTHomeService::onAdvertReceived(): keyHex=%s, name=%s\n", keyHex, name);
+  expireAdverts();
+  // If we already know about this advert, update it; otherwise, add it to the list
+  bool handled = false;
+  for (int i = 0; i < BTHOME_MAX_ADVERTS; i++) {
+    if (strcmp(adverts[i].keyHex, keyHex) == 0) {
+      snprintf(adverts[i].name, sizeof(adverts[i].name), "%s", name);
+      adverts[i].name[sizeof(adverts[i].name) - 1] = '\0';
+      adverts[i].lastSeen = millis();
+      adverts[i].lastSent = 0;
+      handled = true;
+      break;
+    }
+  }
+  if (handled) return;
+  for (int i = 0; i < BTHOME_MAX_ADVERTS; i++) {
+    if (adverts[i].keyHex[0] == '\0') {
+      snprintf(adverts[i].keyHex, sizeof(adverts[i].keyHex), "%s", keyHex);
+      adverts[i].keyHex[sizeof(adverts[i].keyHex) - 1] = '\0';
+      snprintf(adverts[i].name, sizeof(adverts[i].name), "%s", name);
+      adverts[i].name[sizeof(adverts[i].name) - 1] = '\0';
+      adverts[i].lastSeen = millis();
+      adverts[i].lastSent = 0;
+      break;
+    }
+  }
+}
+
+void BTHomeService::clearAdverts() {
+  for (int i = 0; i < BTHOME_MAX_ADVERTS; i++) {
+    adverts[i].keyHex[0] = '\0';
+    adverts[i].name[0] = '\0';
+    adverts[i].lastSeen = 0;
+    adverts[i].lastSent = 0;
+  }
+}
+
+void BTHomeService::expireAdverts() {
+  unsigned long now = millis();
+  for (int i = 0; i < BTHOME_MAX_ADVERTS; i++) {
+    if (adverts[i].keyHex[0] != '\0' && ((now - adverts[i].lastSeen > 86400000) || (now - adverts[i].lastSent < 0))) { // Expire after 24 hours or if lastSent is in the future
+      adverts[i].keyHex[0] = '\0';
+      adverts[i].name[0] = '\0';
+      adverts[i].lastSeen = 0;
+      adverts[i].lastSent = 0;
+    }
+  }
+}
+
+int8_t BTHomeService::indexOfLeastRecentlySentAdvert() {
+  int8_t index = 0;
+  unsigned long oldest = millis();
+  bool found = false;
+  for (int i = 0; i < BTHOME_MAX_ADVERTS; i++) {
+    if (adverts[i].keyHex[0] != '\0' && adverts[i].lastSent < oldest) {
+      oldest = adverts[i].lastSent;
+      index = i;
+      found = true;
+    }
+  }
+  return found ? index : -1;
+}
+
 unsigned long _lastTxPowerSent = 0;
 unsigned long _lastTemperatureSent = 0;
 unsigned long _lastNodeIdSent = 0;
@@ -275,13 +343,16 @@ void BTHomeService::loop() {
 
 bool _firstSendSinceReboot = true;
 bool _nodeIdSentSinceReboot = false;
+uint8_t _sendsSinceNeighbourSent = 0;
+int8_t _advertIndexInProgress = -1;
+uint8_t _advertChunkThisTime = - 1;
 void BTHomeService::sendSensorData() {
 
   if (!isEnabled()) return;
 
   uint8_t payload[100]; // Should really keep track of how much we need rather than having an arbitrary large buffer
-
-  int pos = 0;
+  int pos = 0; // How big the payload is so far
+  char neighbourData[20]; // Somewhere to build neighbour data, or something special, as text for the advertisement payload
 
 #if defined(NRF52_PLATFORM)
   payload[pos++] = 0xd2;
@@ -290,27 +361,35 @@ void BTHomeService::sendSensorData() {
 
   payload[pos++] = 0x40;
 
+  // What type of packet are we sending this time?
+  BTHomePacketType bthomepackettype = BTHOME_PACKET_TYPE_NORMAL;
+  if (_sendsSinceNeighbourSent >= BTHOME_ADVERT_INTERVAL_SENDS || _advertIndexInProgress != -1) {
+    if (_advertIndexInProgress == -1) {
+      _advertIndexInProgress = indexOfLeastRecentlySentAdvert();
+      _advertChunkThisTime = 0;
+    }
+    if (_advertIndexInProgress != -1) {
+      bthomepackettype = BTHOME_PACKET_TYPE_NEIGHBOUR;
+    } else {
+      _sendsSinceNeighbourSent = 0; // Reset the counter if we couldn't find an advert to send
+    }
+  }
+  if (bthomepackettype != BTHOME_PACKET_TYPE_NEIGHBOUR) {
+    _sendsSinceNeighbourSent++;
+  }
+
   //TODO: Remove this and make HA automation derive the battery percentage from the voltage instead
-  payload[pos++] = 0x01;
-  payload[pos++] = autoPower.getBattPercentSmoothed();
+  if (bthomepackettype == BTHOME_PACKET_TYPE_NORMAL) {
+    payload[pos++] = 0x01;
+    payload[pos++] = autoPower.getBattPercentSmoothed();
 
-  /*
-  // Packets per minute
-  float minutesSinceReset = (millis() - lastResetTime) / 60000.0f;
-  uint8_t packetsPerMinute = (minutesSinceReset > 0.0001f) ? (uint8_t)(packetsSinceReset / minutesSinceReset) : 0;
-  resetPacketCounter();
-  // Generic 8 bit unsigned integer sensor (packets per minute)
-  payload[pos++] = 0x09;
-  payload[pos++] = packetsPerMinute;
-  */
+    payload[pos++] = 0x0c;
+    uint16_t batteryVoltage = _autoPower->getBattMilliVoltsSmoothed();
+    payload[pos++] = (uint8_t)(batteryVoltage & 0xFF);
+    payload[pos++] = (uint8_t)((batteryVoltage >> 8) & 0xFF);
 
-  payload[pos++] = 0x0c;
-  uint16_t batteryVoltage = _autoPower->getBattMilliVoltsSmoothed();
-  payload[pos++] = (uint8_t)(batteryVoltage & 0xFF);
-  payload[pos++] = (uint8_t)((batteryVoltage >> 8) & 0xFF);
-
-  // Neighbours' SNR to serial port for debugging, converting the 3 bytes in id to a string in hex
-  #if false
+// Neighbours' SNR to serial port for debugging, converting the 3 bytes in id to a string in hex
+#if false
   for (int i = 0; i < BTHOME_MAX_NEIGHBOURS; i++) {
     if (neighbours[i].id != 0) {
       char idStr[3];
@@ -322,78 +401,107 @@ void BTHomeService::sendSensorData() {
     }
   }
   Serial.println("");
-  #endif
+#endif
 
-  uint32_t now = millis();
+    uint32_t now = millis();
 
-  const uint32_t msIntervalTemperature = 90000;
-  const uint32_t msIntervalHighestVoltage = 101000;
-  const uint32_t msIntervalSafeVoltage = 112000;
-  const uint32_t msIntervalTXPower = 123000;
-  const uint32_t msIntervalNodeId = 600000;
-  const uint32_t msIntervalRecentNeighbours = 130000;
-  const uint32_t msIntervalPPM = 121000;
+    const uint32_t msIntervalTemperature = 90000;
+    const uint32_t msIntervalHighestVoltage = 101000;
+    const uint32_t msIntervalSafeVoltage = 112000;
+    const uint32_t msIntervalTXPower = 123000;
+    const uint32_t msIntervalNodeId = 600000;
+    const uint32_t msIntervalRecentNeighbours = 130000;
+    const uint32_t msIntervalPPM = 121000;
 
-  // Somewhere to build neighbour data, or something special, as text for the advertisement payload
-  char neighbourData[20];
+    if (_firstSendSinceReboot) {
+      // Saying that we rebooted is most important, so we report it first
+      sprintf(neighbourData, "reboot");
+      _firstSendSinceReboot = false;
+    } else if (!_nodeIdSentSinceReboot ||
+               (now - _lastNodeIdSent > msIntervalNodeId || _lastNodeIdSent > now)) {
+      // If we haven't sent the node ID since reboot, we report it next
+      sprintf(neighbourData, "I %s", _nodeIdStr);
+      _nodeIdSentSinceReboot = true;
+      _lastNodeIdSent = now;
+    } else if (_type == BTHOME_REPEATER && getTXPower != nullptr &&
+               (now - _lastTxPowerSent > msIntervalTXPower || _lastTxPowerSent > now)) {
+      sprintf(neighbourData, "TX %d", getTXPower());
+      _lastTxPowerSent = now;
+    } else if (_type == BTHOME_REPEATER && getMCUTemperature != nullptr &&
+               (now - _lastTemperatureSent > msIntervalTemperature || _lastTemperatureSent > now)) {
+      sprintf(neighbourData, "TC %.2f", getMCUTemperature());
+      _lastTemperatureSent = now;
+    } else if (now - _lastHighestVoltageSent > msIntervalHighestVoltage || _lastHighestVoltageSent > now) {
+      sprintf(neighbourData, "HV %d", autoPower.getHighestVoltageSeen());
+      _lastHighestVoltageSent = now;
+    } else if (now - _lastSafeVoltageSent > msIntervalSafeVoltage || _lastSafeVoltageSent > now) {
+      sprintf(neighbourData, "SV %d", autoPower.getLowestSafeVoltage());
+      _lastSafeVoltageSent = now;
+    } else if (now - _lastRecentNeighboursSent > msIntervalRecentNeighbours ||
+               _lastRecentNeighboursSent > now) {
+      sprintf(neighbourData, "RN %d", numRecentNeighbours());
+      _lastRecentNeighboursSent = now;
+    } else if (now - _lastPPMSent > msIntervalPPM || _lastPPMSent > now) {
+      float minutesSinceReset = (millis() - lastResetTime) / 60000.0f;
+      uint8_t packetsPerMinute =
+          (minutesSinceReset > 0.0001f) ? (uint8_t)(packetsSinceReset / minutesSinceReset) : 0;
+      resetPacketCounter();
+      sprintf(neighbourData, "PPM %d", packetsPerMinute);
+      _lastPPMSent = now;
+    } else if (neighbours[0].id[0] != '\0') {
+      // Neighbours' SNR data as text, one at once using first in array
+      snprintf(neighbourData, sizeof(neighbourData), "%s %0.2f", neighbours[0].id, neighbours[0].snr);
+      Serial.printf("Reporting neighbour: ID=%s SNR=%.2f\n", neighbours[0].id, neighbours[0].snr);
+      removeFirstNeighbour();
+    } else {
+      Serial.println("No neighbour data to report");
+      return; // Bail out if there's nothing to report
+    }
 
-  if (_firstSendSinceReboot) {
-    // Saying that we rebooted is most important, so we report it first
-    sprintf(neighbourData, "reboot");
-    _firstSendSinceReboot = false;
-  } else if (!_nodeIdSentSinceReboot || (now - _lastNodeIdSent > msIntervalNodeId || _lastNodeIdSent > now)) {
-    // If we haven't sent the node ID since reboot, we report it next
-    sprintf(neighbourData, "I %s", _nodeIdStr);
-    _nodeIdSentSinceReboot = true;
-    _lastNodeIdSent = now;
-  } else if (_type == BTHOME_REPEATER && getTXPower != nullptr &&
-             (now - _lastTxPowerSent > msIntervalTXPower || _lastTxPowerSent > now)) {
-    sprintf(neighbourData, "TX %d", getTXPower());
-    _lastTxPowerSent = now;
-  } else if (_type == BTHOME_REPEATER && getMCUTemperature != nullptr &&
-             (now - _lastTemperatureSent > msIntervalTemperature || _lastTemperatureSent > now)) {
-    sprintf(neighbourData, "TC %.2f", getMCUTemperature());
-    _lastTemperatureSent = now;
-  } else if (now - _lastHighestVoltageSent > msIntervalHighestVoltage || _lastHighestVoltageSent > now) {
-    sprintf(neighbourData, "HV %d", autoPower.getHighestVoltageSeen());
-    _lastHighestVoltageSent = now;
-  } else if (now - _lastSafeVoltageSent > msIntervalSafeVoltage || _lastSafeVoltageSent > now) {
-    sprintf(neighbourData, "SV %d", autoPower.getLowestSafeVoltage());
-    _lastSafeVoltageSent = now;
-  } else if (now - _lastRecentNeighboursSent > msIntervalRecentNeighbours ||
-             _lastRecentNeighboursSent > now) {
-    sprintf(neighbourData, "RN %d", numRecentNeighbours());
-    _lastRecentNeighboursSent = now;
-  } else if (now - _lastPPMSent > msIntervalPPM || _lastPPMSent > now) {
-    float minutesSinceReset = (millis() - lastResetTime) / 60000.0f;
-    uint8_t packetsPerMinute = (minutesSinceReset > 0.0001f) ? (uint8_t)(packetsSinceReset / minutesSinceReset) : 0;
-    resetPacketCounter();
-    sprintf(neighbourData, "PPM %d", packetsPerMinute);
-    _lastPPMSent = now;
-  } else if (neighbours[0].id[0] != '\0') {
-    // Neighbours' SNR data as text, one at once using first in array
-    snprintf(neighbourData, sizeof(neighbourData), "%s %0.2f", neighbours[0].id, neighbours[0].snr);
-    Serial.printf("Reporting neighbour: ID=%s SNR=%.2f\n", neighbours[0].id, neighbours[0].snr);
-    removeFirstNeighbour();
-  } else {
-    Serial.println("No neighbour data to report");
-    return; // Bail out if there's nothing to report
+    // Add neighbour data to the payload
+    payload[pos++] = 0x53;
+    payload[pos++] = strlen(neighbourData);
+    for (int i = 0; i < strlen(neighbourData); i++) {
+      payload[pos++] = neighbourData[i];
+    }
+
+    // TODO: Change this to be periodically sent via the neighbour data field instead, freeing up 2 bytes in
+    // the payload
+    //  Generic 8 bit signed integer sensor (noise floor)
+    payload[pos++] = 0x59;
+    payload[pos++] = (getNoiseFloor != nullptr) ? (int8_t)(getNoiseFloor() & 0xFF) : 0;
+
+  } else if (bthomepackettype == BTHOME_PACKET_TYPE_NEIGHBOUR) {
+    //sprintf(neighbourData, "N000000Test01234567");
+
+    // Basic header for the neighbour packet, with key which we're expecting to be 3 bytes as a 6 character hex string
+    sprintf(neighbourData, "N%s", adverts[_advertIndexInProgress].keyHex);
+
+    // Append which chunk we're on
+    sprintf(neighbourData + strlen(neighbourData), "%d", _advertChunkThisTime + 1);
+    // Append how many chunks there are in total
+    uint8_t advertChunkTotal = strlen(adverts[_advertIndexInProgress].name) / BTHOME_ADVERT_CHUNK_SIZE + 1;
+    sprintf(neighbourData + strlen(neighbourData), "%d", advertChunkTotal);
+    // Append this chunk of the advert name
+    strncpy(neighbourData + strlen(neighbourData), adverts[_advertIndexInProgress].name + _advertChunkThisTime * BTHOME_ADVERT_CHUNK_SIZE, BTHOME_ADVERT_CHUNK_SIZE);
+    neighbourData[strlen(neighbourData)] = '\0'; // Ensure null-termination
+
+    // Add neighbour data to the payload
+    payload[pos++] = 0x53;
+    payload[pos++] = strlen(neighbourData);
+    for (int i = 0; i < strlen(neighbourData); i++) {
+      payload[pos++] = neighbourData[i];
+    }
+
+    // Is this the last chunk for this advert?
+    if (_advertChunkThisTime >= advertChunkTotal - 1) {
+      adverts[_advertIndexInProgress].lastSent = millis(); // Update the last sent time for this advert
+      _advertIndexInProgress = -1; // Reset the advert in progress
+      _sendsSinceNeighbourSent = 0; // Reset the counter for neighbour sends
+    } else {
+      _advertChunkThisTime++; // Move to the next chunk for the next time
+    }
   }
-
-  Serial.print("Neighbour data: ");
-  Serial.println(neighbourData);
-
-  // Add neighbour data to the payload
-  payload[pos++] = 0x53;
-  payload[pos++] = strlen(neighbourData);
-  for (int i = 0; i < strlen(neighbourData); i++) {
-    payload[pos++] = neighbourData[i];
-  }
-
-  //TODO: Change this to be periodically sent via the neighbour data field instead, freeing up 2 bytes in the payload
-  // Generic 8 bit signed integer sensor (noise floor)
-  payload[pos++] = 0x59;
-  payload[pos++] = (getNoiseFloor != nullptr) ? (int8_t)(getNoiseFloor() & 0xFF) : 0;
 
   // Output whole payload as hex for debugging
   /*
@@ -403,6 +511,11 @@ void BTHomeService::sendSensorData() {
   }
   Serial.println();
   */
+
+
+
+
+
 
 #if defined(ESP32)
   BLEAdvertisementData advData;
