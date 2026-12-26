@@ -341,7 +341,7 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
           int hop_count = pkt->getPathHashCount();
 
           // Maybe process the advert for BTHome service as well
-          if (hop_count < 2) {
+          if (hop_count < 3) {
             AdvertDataParser parser(app_data, app_data_len);
             if (parser.isValid() && parser.getType() == ADV_TYPE_REPEATER && parser.hasName()) {
               char keyHex[7];
