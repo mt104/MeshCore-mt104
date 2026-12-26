@@ -314,6 +314,7 @@ unsigned long _lastHighestVoltageSent = 0;
 unsigned long _lastSafeVoltageSent = 0;
 unsigned long _lastRecentNeighboursSent = 0;
 unsigned long _lastPPMSent = 0;
+unsigned long _lastVoltageSent = 0;
 
 unsigned long last_bthome_send = 0;
 unsigned long lastBTHomeLoopMillis = 0;
@@ -328,6 +329,7 @@ void BTHomeService::loop() {
     _lastSafeVoltageSent = 0;
     _lastRecentNeighboursSent = 0;
     _lastPPMSent = 0;
+    _lastVoltageSent = 0;
   }
   lastBTHomeLoopMillis = millis();
   // Send BTHome sensor data periodically
@@ -412,6 +414,7 @@ void BTHomeService::sendSensorData() {
     const uint32_t msIntervalNodeId = 600000;
     const uint32_t msIntervalRecentNeighbours = 130000;
     const uint32_t msIntervalPPM = 121000;
+    const uint32_t msIntervalVoltage = 150000;
 
     if (_firstSendSinceReboot) {
       // Saying that we rebooted is most important, so we report it first
@@ -448,6 +451,9 @@ void BTHomeService::sendSensorData() {
       resetPacketCounter();
       sprintf(neighbourData, "PPM %d", packetsPerMinute);
       _lastPPMSent = now;
+    } else if (now - _lastVoltageSent > msIntervalVoltage || _lastVoltageSent > now) {
+      sprintf(neighbourData, "V %d", autoPower.getBattMilliVoltsSmoothed());
+      _lastVoltageSent = now;
     } else if (neighbours[0].id[0] != '\0') {
       // Neighbours' SNR data as text, one at once using first in array
       snprintf(neighbourData, sizeof(neighbourData), "%s %0.2f", neighbours[0].id, neighbours[0].snr);
